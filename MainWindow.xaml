@@ -1,0 +1,637 @@
+<Window
+    x:Class="Souvenir.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:Souvenir.Models"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Title="Souvenir">
+
+    <Grid
+        x:Name="Root"
+        AllowDrop="True"
+        Background="#08080A"
+        DragOver="Root_DragOver"
+        Drop="Root_Drop">
+
+        <!--  Backdrop: album art, decoded tiny and stretched so it reads as a soft blur  -->
+        <Image
+            x:Name="Backdrop"
+            IsHitTestVisible="False"
+            Opacity="0"
+            Stretch="UniformToFill"
+            RenderTransformOrigin="0.5,0.5">
+            <Image.RenderTransform>
+                <ScaleTransform ScaleX="1.12" ScaleY="1.12" />
+            </Image.RenderTransform>
+        </Image>
+
+        <Rectangle IsHitTestVisible="False">
+            <Rectangle.Fill>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Offset="0" Color="#DC000000" />
+                    <GradientStop Offset="0.38" Color="#A6000000" />
+                    <GradientStop Offset="0.72" Color="#DC000000" />
+                    <GradientStop Offset="1" Color="#FA000000" />
+                </LinearGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!--  Title bar  -->
+            <Grid Grid.Row="0">
+                <Grid x:Name="TitleBarDragArea" Background="Transparent" />
+                <Grid Padding="30,0,148,0">
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        CharacterSpacing="420"
+                        FontSize="10"
+                        FontWeight="SemiBold"
+                        Foreground="#59FFFFFF"
+                        IsHitTestVisible="False"
+                        Text="SOUVENIR" />
+                    <StackPanel
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="4">
+                        <Button
+                            x:Name="PlaylistButton"
+                            Width="32"
+                            Height="28"
+                            AutomationProperties.Name="显示播放列表"
+                            Click="PlaylistButton_Click"
+                            CornerRadius="14"
+                            Style="{StaticResource GhostButtonStyle}"
+                            ToolTipService.ToolTip="播放列表 (Ctrl+L)">
+                            <FontIcon x:Name="PlaylistIcon" FontSize="14" Foreground="#B3FFFFFF" Glyph="&#xE8FD;" />
+                        </Button>
+                        <Button
+                            x:Name="OpenButton"
+                            Height="28"
+                            Padding="12,0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="打开音乐文件夹"
+                            Click="OpenButton_Click"
+                            CornerRadius="14"
+                            Style="{StaticResource GhostButtonStyle}"
+                            ToolTipService.ToolTip="打开音乐文件夹 (Ctrl+O)"
+                            Width="Auto">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <FontIcon FontSize="12" Foreground="#B3FFFFFF" Glyph="&#xE8B7;" />
+                                <TextBlock
+                                    x:Name="OpenLabel"
+                                    VerticalAlignment="Center"
+                                    FontSize="11.5"
+                                    Foreground="#B3FFFFFF"
+                                    Text="打开文件夹" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!--  Main content  -->
+            <Grid
+                x:Name="ContentGrid"
+                Grid.Row="1"
+                Padding="60,6,56,0"
+                ColumnSpacing="56">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel
+                    x:Name="CoverPanel"
+                    Grid.Column="0"
+                    VerticalAlignment="Center"
+                    Width="330">
+                    <TextBlock
+                        x:Name="CaptionText"
+                        Margin="2,0,0,12"
+                        CharacterSpacing="300"
+                        FontSize="9.5"
+                        Foreground="#4DFFFFFF"
+                        Text="正在播放" />
+
+                    <Border
+                        x:Name="CoverBorder"
+                        Width="330"
+                        Height="330"
+                        Background="#121216"
+                        BorderBrush="#1FFFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="12">
+                        <Grid>
+                            <Border x:Name="CoverPlaceholder" CornerRadius="11">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Offset="0" Color="#1F1F26" />
+                                        <GradientStop Offset="1" Color="#0F0F13" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <FontIcon
+                                    x:Name="CoverPlaceholderIcon"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    FontSize="42"
+                                    Foreground="#2EFFFFFF"
+                                    Glyph="&#xE8D6;" />
+                            </Border>
+                            <Border x:Name="CoverArt" CornerRadius="11" Opacity="0">
+                                <Border.Background>
+                                    <ImageBrush x:Name="CoverBrush" Stretch="UniformToFill" />
+                                </Border.Background>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock
+                        x:Name="TitleText"
+                        Margin="1,26,0,0"
+                        FontSize="24"
+                        FontWeight="SemiBold"
+                        Foreground="#FFFFFFFF"
+                        LineHeight="30"
+                        MaxLines="2"
+                        Text="未在播放"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="Wrap" />
+
+                    <TextBlock
+                        x:Name="ArtistText"
+                        Margin="1,8,0,0"
+                        FontSize="13"
+                        Foreground="#8CFFFFFF"
+                        Text=""
+                        TextTrimming="CharacterEllipsis" />
+
+                    <TextBlock
+                        x:Name="AlbumText"
+                        Margin="1,5,0,0"
+                        FontSize="11.5"
+                        Foreground="#66FFFFFF"
+                        Text=""
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <!--  Lyrics  -->
+                <Grid Grid.Column="1">
+                    <ScrollViewer
+                        x:Name="LyricsScroll"
+                        Padding="0,0,24,0"
+                        HorizontalScrollBarVisibility="Disabled"
+                        HorizontalScrollMode="Disabled"
+                        IsTabStop="False"
+                        VerticalScrollBarVisibility="Hidden"
+                        VerticalScrollMode="Enabled">
+                        <StackPanel
+                            x:Name="LyricsPanel"
+                            MaxWidth="600"
+                            Padding="0,80,0,80"
+                            HorizontalAlignment="Left" />
+                    </ScrollViewer>
+
+                    <StackPanel
+                        x:Name="HintPanel"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="6"
+                        Visibility="Collapsed">
+                        <TextBlock
+                            x:Name="LyricsHint"
+                            HorizontalAlignment="Center"
+                            FontSize="13"
+                            Foreground="#73FFFFFF"
+                            Text="暂无歌词" />
+                        <TextBlock
+                            x:Name="LyricsHintSub"
+                            HorizontalAlignment="Center"
+                            FontSize="11"
+                            Foreground="#4DFFFFFF"
+                            Text=""
+                            Visibility="Collapsed" />
+                    </StackPanel>
+
+                    <StackPanel
+                        x:Name="EmptyState"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="10"
+                        Visibility="Collapsed">
+                        <FontIcon
+                            HorizontalAlignment="Center"
+                            FontSize="26"
+                            Foreground="#40FFFFFF"
+                            Glyph="&#xE8B7;" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            FontSize="15"
+                            Foreground="#B3FFFFFF"
+                            Text="把音乐文件夹拖进来" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            FontSize="12"
+                            Foreground="#66FFFFFF"
+                            Text="或点击右上角「打开文件夹」" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!--  Playlist / clip drawer  -->
+            <Grid
+                x:Name="PlaylistPanel"
+                Grid.Row="1"
+                Width="340"
+                HorizontalAlignment="Right"
+                Background="#FA0A0A0D"
+                BorderBrush="#14FFFFFF"
+                BorderThickness="1,0,0,0"
+                RenderTransformOrigin="1,0.5"
+                Visibility="Collapsed">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="PlaylistTransform" X="24" />
+                </Grid.RenderTransform>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Padding="14,12,10,6">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <Button
+                            x:Name="PlaylistTabButton"
+                            Width="86"
+                            Height="30"
+                            Padding="12,0"
+                            Click="PlaylistTabButton_Click"
+                            CornerRadius="15"
+                            Style="{StaticResource GhostButtonStyle}">
+                            <TextBlock x:Name="PlaylistTabLabel" HorizontalAlignment="Center" FontSize="12" Foreground="#FFFFFFFF" Text="播放列表" />
+                        </Button>
+                        <Button
+                            x:Name="ClipTabButton"
+                            Width="58"
+                            Height="30"
+                            Padding="12,0"
+                            Click="ClipTabButton_Click"
+                            CornerRadius="15"
+                            Style="{StaticResource GhostButtonStyle}">
+                            <TextBlock x:Name="ClipTabLabel" HorizontalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="片段" />
+                        </Button>
+                    </StackPanel>
+                    <Button
+                        x:Name="PlaylistCloseButton"
+                        Width="28"
+                        Height="28"
+                        HorizontalAlignment="Right"
+                        AutomationProperties.Name="关闭面板"
+                        Click="PlaylistCloseButton_Click"
+                        CornerRadius="14"
+                        Style="{StaticResource GhostButtonStyle}"
+                        ToolTipService.ToolTip="关闭">
+                        <FontIcon FontSize="11" Foreground="#B3FFFFFF" Glyph="&#xE711;" />
+                    </Button>
+                </Grid>
+
+                <!--  Playlist tab  -->
+                <Grid x:Name="PlaylistView" Grid.Row="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock
+                        x:Name="PlaylistCount"
+                        Margin="22,0,0,8"
+                        FontSize="11"
+                        Foreground="#59FFFFFF"
+                        Text="" />
+                    <ListView
+                        x:Name="PlaylistList"
+                        Grid.Row="1"
+                        Padding="12,0,8,14"
+                        IsItemClickEnabled="True"
+                        ItemClick="PlaylistList_ItemClick"
+                        ItemContainerStyle="{StaticResource PlaylistItemStyle}"
+                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                        ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                        SelectionMode="Single">
+                        <ListView.Resources>
+                            <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#08FFFFFF" />
+                            <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#1AFFFFFF" />
+                            <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#1FFFFFFF" />
+                            <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="#26FFFFFF" />
+                            <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="#FFFFFFFF" />
+                        </ListView.Resources>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:Track">
+                                <Grid
+                                    Height="50"
+                                    Padding="2,0"
+                                    ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="20" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        FontSize="10.5"
+                                        Foreground="#4DFFFFFF"
+                                        Text="{x:Bind NumberText}" />
+                                    <StackPanel
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Spacing="2">
+                                        <TextBlock
+                                            FontSize="13"
+                                            Foreground="#E6FFFFFF"
+                                            MaxLines="1"
+                                            Text="{x:Bind Title}"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <TextBlock
+                                            FontSize="11"
+                                            Foreground="#66FFFFFF"
+                                            MaxLines="1"
+                                            Text="{x:Bind DisplayArtist}"
+                                            TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <TextBlock
+                        x:Name="PlaylistEmpty"
+                        Grid.Row="1"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        FontSize="12.5"
+                        Foreground="#66FFFFFF"
+                        Text="还没有歌曲"
+                        Visibility="Collapsed" />
+                </Grid>
+
+                <!--  Clip tab  -->
+                <ScrollViewer
+                    x:Name="ClipView"
+                    Grid.Row="1"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                    Visibility="Collapsed">
+                    <StackPanel Padding="18,0,18,18" Spacing="12">
+                        <TextBlock
+                            x:Name="ClipTrackLabel"
+                            FontSize="13"
+                            Foreground="#E6FFFFFF"
+                            Text=""
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            FontSize="11"
+                            Foreground="#59FFFFFF"
+                            Text="选一段，生成带封面和滚动歌词的 1080p 视频"
+                            TextWrapping="Wrap" />
+
+                        <Border
+                            Height="174"
+                            Background="#121216"
+                            BorderBrush="#1FFFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="10">
+                            <Grid>
+                                <Image x:Name="ClipPreviewImage" Stretch="UniformToFill" />
+                                <TextBlock
+                                    x:Name="ClipPreviewHint"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="#59FFFFFF"
+                                    Text="正在准备预览…" />
+                            </Grid>
+                        </Border>
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="开始" />
+                            <Slider
+                                x:Name="ClipStartSlider"
+                                Grid.Column="1"
+                                Margin="0,-6,0,-6"
+                                StepFrequency="1"
+                                ValueChanged="ClipSlider_ValueChanged" />
+                            <TextBlock
+                                x:Name="ClipStartText"
+                                Grid.Column="2"
+                                Width="46"
+                                VerticalAlignment="Center"
+                                FontSize="11.5"
+                                Foreground="#E6FFFFFF"
+                                Text="00:00"
+                                TextAlignment="Right" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="结束" />
+                            <Slider
+                                x:Name="ClipEndSlider"
+                                Grid.Column="1"
+                                Margin="0,-6,0,-6"
+                                StepFrequency="1"
+                                ValueChanged="ClipSlider_ValueChanged" />
+                            <TextBlock
+                                x:Name="ClipEndText"
+                                Grid.Column="2"
+                                Width="46"
+                                VerticalAlignment="Center"
+                                FontSize="11.5"
+                                Foreground="#E6FFFFFF"
+                                Text="00:00"
+                                TextAlignment="Right" />
+                        </Grid>
+
+                        <TextBlock
+                            x:Name="ClipSummary"
+                            FontSize="11.5"
+                            Foreground="#8CFFFFFF"
+                            Text="" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button
+                                x:Name="PreviewClipButton"
+                                Width="76"
+                                Height="32"
+                                Padding="16,0"
+                                Click="PreviewClipButton_Click"
+                                CornerRadius="16"
+                                Style="{StaticResource GhostButtonStyle}">
+                                <TextBlock x:Name="PreviewClipLabel" HorizontalAlignment="Center" FontSize="12" Foreground="#E6FFFFFF" Text="预览" />
+                            </Button>
+                            <Button
+                                x:Name="GenerateClipButton"
+                                Width="96"
+                                Height="32"
+                                Padding="16,0"
+                                Background="#FFFFFFFF"
+                                Click="GenerateClipButton_Click"
+                                CornerRadius="16"
+                                Style="{StaticResource GhostButtonStyle}">
+                                <TextBlock HorizontalAlignment="Center" FontSize="12" Foreground="#0B0B0D" Text="生成视频" />
+                            </Button>
+                        </StackPanel>
+
+                        <TextBlock
+                            FontSize="10.5"
+                            Foreground="#4DFFFFFF"
+                            Text="保存到 视频\Souvenir" />
+
+                        <TextBlock
+                            x:Name="ClipStatus"
+                            FontSize="11"
+                            Foreground="#8CFFFFFF"
+                            Text=""
+                            TextWrapping="Wrap"
+                            Visibility="Collapsed" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+            <!--  Transport  -->
+            <StackPanel
+                x:Name="TransportPanel"
+                Grid.Row="2"
+                Padding="60,0,60,28"
+                Spacing="12">
+                <Grid
+                    x:Name="SeekRow"
+                    Width="560"
+                    Margin="0,0,0,2"
+                    HorizontalAlignment="Center"
+                    ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock
+                        x:Name="PositionText"
+                        Width="44"
+                        VerticalAlignment="Center"
+                        FontSize="11"
+                        Foreground="#8CFFFFFF"
+                        Text="0:00" />
+
+                    <Grid
+                        x:Name="SeekBar"
+                        Grid.Column="1"
+                        Height="20"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="播放进度"
+                        Background="Transparent"
+                        PointerCaptureLost="SeekBar_PointerReleased"
+                        PointerEntered="SeekBar_PointerEntered"
+                        PointerExited="SeekBar_PointerExited"
+                        PointerMoved="SeekBar_PointerMoved"
+                        PointerPressed="SeekBar_PointerPressed"
+                        PointerReleased="SeekBar_PointerReleased">
+                        <Border
+                            x:Name="SeekTrack"
+                            Height="3"
+                            VerticalAlignment="Center"
+                            Background="#24FFFFFF"
+                            CornerRadius="1.5"
+                            IsHitTestVisible="False" />
+                        <Border
+                            x:Name="SeekFill"
+                            Width="0"
+                            Height="3"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            Background="#CCFFFFFF"
+                            CornerRadius="1.5"
+                            IsHitTestVisible="False" />
+                        <Ellipse
+                            x:Name="SeekThumbDot"
+                            Width="9"
+                            Height="9"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            Fill="#FFFFFFFF"
+                            IsHitTestVisible="False"
+                            Opacity="0" />
+                    </Grid>
+
+                    <TextBlock
+                        x:Name="DurationText"
+                        Grid.Column="2"
+                        Width="44"
+                        VerticalAlignment="Center"
+                        FontSize="11"
+                        Foreground="#8CFFFFFF"
+                        Text="0:00"
+                        TextAlignment="Right" />
+                </Grid>
+
+                <StackPanel
+                    x:Name="TransportButtons"
+                    HorizontalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="16">
+                    <Button
+                        x:Name="ShuffleButton"
+                        Width="40"
+                        Height="40"
+                        AutomationProperties.Name="随机播放"
+                        Click="ShuffleButton_Click"
+                        CornerRadius="20"
+                        Style="{StaticResource GhostButtonStyle}"
+                        ToolTipService.ToolTip="随机播放">
+                        <FontIcon x:Name="ShuffleIcon" FontSize="15" Foreground="#66FFFFFF" Glyph="&#xE8B1;" />
+                    </Button>
+
+                    <Button
+                        x:Name="PrevButton"
+                        AutomationProperties.Name="上一曲"
+                        Click="PrevButton_Click"
+                        Style="{StaticResource GhostButtonStyle}"
+                        ToolTipService.ToolTip="上一曲 (Ctrl+←)">
+                        <FontIcon FontSize="16" Foreground="#CCFFFFFF" Glyph="&#xE892;" />
+                    </Button>
+
+                    <Button
+                        x:Name="PlayButton"
+                        AutomationProperties.Name="播放或暂停"
+                        Click="PlayButton_Click"
+                        Style="{StaticResource PlayButtonStyle}"
+                        ToolTipService.ToolTip="播放 / 暂停 (空格)">
+                        <FontIcon x:Name="PlayIcon" FontSize="23" Foreground="#0B0B0D" Glyph="&#xE768;" />
+                    </Button>
+
+                    <Button
+                        x:Name="NextButton"
+                        AutomationProperties.Name="下一曲"
+                        Click="NextButton_Click"
+                        Style="{StaticResource GhostButtonStyle}"
+                        ToolTipService.ToolTip="下一曲 (Ctrl+→)">
+                        <FontIcon FontSize="16" Foreground="#CCFFFFFF" Glyph="&#xE893;" />
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

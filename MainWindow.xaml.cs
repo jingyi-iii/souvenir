@@ -1,0 +1,1274 @@
+using Souvenir.Models;
+using Souvenir.Services;
+using Microsoft.UI;
+using Microsoft.UI.Input;
+using Microsoft.UI.Text;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
+using System.IO;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
+using Windows.Graphics;
+using Windows.Media.Core;
+using Windows.Media.Playback;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.System;
+using Windows.UI;
+using Windows.UI.Core;
+
+namespace Souvenir;
+
+public sealed partial class MainWindow : Window
+{
+    private enum PanelTab
+    {
+        Playlist,
+        Clip,
+    }
+    private static readonly SolidColorBrush ActiveLyricBrush = new(Colors.White);
+    private static readonly SolidColorBrush TrackBrush = new(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush TrackHoverBrush = new(Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
+
+    private readonly MediaPlayer _player = new();
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private readonly List<Track> _tracks = new();
+    private readonly List<LyricLine> _lyricLines = new();
+    private readonly List<TextBlock> _lyricBlocks = new();
+
+    private List<int> _order = new();
+    private int _pointer = -1;
+    private bool _shuffle;
+    private bool _isSeeking;
+    private bool _lyricsTimed;
+    private bool _started;
+    private int _lyricIndex = -1;
+    private int _loadVersion;
+    private int _failedStreak;
+    private bool _applyingLayout;
+    private bool _isCompact;
+    private bool _playlistOpen;
+    private Storyboard? _playlistStoryboard;
+    private string? _lastFolder;
+    private PanelTab _panelTab = PanelTab.Playlist;
+    private Track? _clipTrack;
+    private double _clipStart;
+    private double _clipEnd;
+    private bool _clipPreviewing;
+    private bool _clipAdjusting;
+    private int _clipPreviewVersion;
+    private DispatcherTimer? _clipPreviewTimer;
+    private double _lyricFontSize = 20;
+    private Track? _current;
+
+    public string? InitialPath { get; set; }
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Title = "Souvenir";
+        ConfigureWindow();
+
+        _player.AutoPlay = false;
+        _player.AudioCategory = MediaPlayerAudioCategory.Media;
+        _player.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            _failedStreak = 0;
+            if (_panelTab == PanelTab.Clip && _playlistOpen)
+            {
+                RefreshClipTab(resetRange: true);
+            }
+        });
+        _player.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(Next);
+        _player.MediaFailed += (_, args) => DispatcherQueue.TryEnqueue(() => HandleMediaFailed(args));
+        _player.PlaybackSession.PlaybackStateChanged += (_, _) => DispatcherQueue.TryEnqueue(UpdatePlayGlyph);
+
+        _timer.Tick += (_, _) => OnTick();
+        _timer.Start();
+
+        Root.PreviewKeyDown += OnRootPreviewKeyDown;
+        Root.Loaded += OnRootLoaded;
+        Root.SizeChanged += (_, e) =>
+        {
+            ApplyLayout(e.NewSize.Width, e.NewSize.Height);
+            ScrollToLyric(_lyricIndex, false);
+        };
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            _player.Dispose();
+        };
+
+        UpdateShuffleUi();
+        UpdatePlayGlyph();
+        SetTransportEnabled(false);
+    }
+
+    // ------------------------------------------------------------------ window
+
+    private void ConfigureWindow()
+    {
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBarDragArea);
+
+        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        double scale = GetDpiForWindow(handle) / 96.0;
+        if (scale <= 0) scale = 1;
+
+        var appWindow = AppWindow;
+        var area = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Primary);
+
+        int width = (int)Math.Min(1180 * scale, area.WorkArea.Width * 0.94);
+        int height = (int)Math.Min(730 * scale, area.WorkArea.Height * 0.94);
+
+        appWindow.MoveAndResize(new RectInt32(
+            area.WorkArea.X + (area.WorkArea.Width - width) / 2,
+            area.WorkArea.Y + (area.WorkArea.Height - height) / 2,
+            width,
+            height));
+
+        if (appWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = (int)Math.Round(600 * scale);
+            presenter.PreferredMinimumHeight = (int)Math.Round(400 * scale);
+        }
+
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+
+        var titleBar = appWindow.TitleBar;
+        titleBar.ButtonBackgroundColor = Colors.Transparent;
+        titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+        titleBar.ButtonForegroundColor = Colors.White;
+        titleBar.ButtonInactiveForegroundColor = Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF);
+        titleBar.ButtonHoverBackgroundColor = Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF);
+        titleBar.ButtonHoverForegroundColor = Colors.White;
+        titleBar.ButtonPressedBackgroundColor = Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF);
+        titleBar.ButtonPressedForegroundColor = Colors.White;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    // ------------------------------------------------------------------ layout
+
+    private void ApplyLayout(double? newWidth = null, double? newHeight = null)
+    {
+        double width = newWidth ?? Root.ActualWidth;
+        double height = newHeight ?? Root.ActualHeight;
+        if (width < 1 || height < 1 || _applyingLayout) return;
+
+        _applyingLayout = true;
+
+        try
+        {
+            bool compact = width < 760 || height < 500;
+            bool wide = !compact && width >= 1020 && height >= 620;
+            _isCompact = compact;
+
+            double padH = compact ? 24 : wide ? 60 : 44;
+            double padBottom = compact ? 16 : wide ? 28 : 24;
+            double gap = compact ? 24 : wide ? 56 : 36;
+
+            // keep the composition centred on very large screens
+            padH += Math.Max(0, width - 1360) / 2;
+
+            double playSize = compact ? 46 : wide ? 60 : 54;
+            double sideSize = compact ? 34 : wide ? 44 : 40;
+            double shuffleSize = compact ? 32 : wide ? 40 : 36;
+
+            PlayButton.Width = PlayButton.Height = playSize;
+            PlayButton.CornerRadius = new CornerRadius(playSize / 2);
+
+            foreach (var button in new[] { PrevButton, NextButton })
+            {
+                button.Width = button.Height = sideSize;
+                button.CornerRadius = new CornerRadius(sideSize / 2);
+            }
+
+            ShuffleButton.Width = ShuffleButton.Height = shuffleSize;
+            ShuffleButton.CornerRadius = new CornerRadius(shuffleSize / 2);
+
+            TransportButtons.Spacing = compact ? 10 : wide ? 16 : 13;
+            TransportPanel.Spacing = compact ? 8 : 12;
+            TransportPanel.Padding = new Thickness(padH, 0, padH, padBottom);
+
+            ContentGrid.Padding = new Thickness(padH, 4, padH, compact ? 8 : 12);
+            ContentGrid.ColumnSpacing = gap;
+
+            SeekRow.Width = Math.Max(220, Math.Min(wide ? 560 : 500, width - padH * 2));
+
+            double transportHeight = TransportPanel.ActualHeight > 20
+                ? TransportPanel.ActualHeight
+                : compact ? 92 : 124;
+            double textHeight = compact ? 62 : wide ? 108 : 96;
+
+            double cover = height - 46 - transportHeight - textHeight;
+            cover = Math.Min(cover, width * (compact ? 0.34 : 0.37));
+            cover = Math.Clamp(cover, compact ? 84 : 150, wide ? 340 : 300);
+
+            CoverPanel.Width = cover;
+            CoverBorder.Width = cover;
+            CoverBorder.Height = cover;
+            CoverPlaceholderIcon.FontSize = Math.Clamp(cover * 0.16, 20, 56);
+
+            TitleText.FontSize = compact ? 18 : wide ? 24 : 21;
+            TitleText.LineHeight = compact ? 24 : wide ? 30 : 27;
+            TitleText.Margin = new Thickness(1, compact ? 14 : wide ? 26 : 20, 0, 0);
+
+            ArtistText.FontSize = compact ? 11.5 : wide ? 13 : 12.5;
+            ArtistText.Margin = new Thickness(1, compact ? 5 : 8, 0, 0);
+            AlbumText.Margin = new Thickness(1, compact ? 3 : 5, 0, 0);
+            AlbumText.Visibility = compact || string.IsNullOrWhiteSpace(AlbumText.Text)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            CaptionText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+
+            double lyricSize = compact ? 17 : wide ? 20 : 18.5;
+            if (Math.Abs(lyricSize - _lyricFontSize) > 0.1)
+            {
+                _lyricFontSize = lyricSize;
+                UpdateLyricTypography();
+            }
+
+            LyricsPanel.Padding = new Thickness(0, compact ? 24 : 80, 0, compact ? 40 : 80);
+            LyricsPanel.MaxWidth = Math.Max(220, Math.Min(620, width - padH * 2 - cover - gap - 24));
+
+            OpenLabel.Visibility = width < 860 ? Visibility.Collapsed : Visibility.Visible;
+            PlaylistPanel.Width = width < 760 ? width : Math.Clamp(width * 0.42, 320, 380);
+        }
+        finally
+        {
+            _applyingLayout = false;
+        }
+    }
+
+    private void UpdateLyricTypography()
+    {
+        foreach (var block in _lyricBlocks)
+        {
+            block.FontSize = _lyricFontSize;
+            block.LineHeight = _lyricFontSize * 1.5;
+            block.Margin = new Thickness(0, 0, 0, _lyricFontSize * 0.9);
+        }
+    }
+
+    private async void OnRootLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_started) return;
+        _started = true;
+
+        Root.IsTabStop = true;
+        Root.Focus(FocusState.Programmatic);
+
+        ApplyLayout();
+        DispatcherQueue.TryEnqueue(() => ApplyLayout());
+
+        if (!string.IsNullOrWhiteSpace(InitialPath))
+        {
+            await OpenPathAsync(InitialPath);
+            return;
+        }
+
+        ShowEmptyState();
+    }
+
+    private void ShowEmptyState()
+    {
+        TitleText.Opacity = 0.55;
+        HintPanel.Visibility = Visibility.Collapsed;
+        EmptyState.Visibility = Visibility.Visible;
+    }
+
+    private void SetTransportEnabled(bool enabled)
+    {
+        TransportPanel.Opacity = enabled ? 1 : 0.35;
+        PlayButton.IsEnabled = enabled;
+        PrevButton.IsEnabled = enabled;
+        NextButton.IsEnabled = enabled;
+        ShuffleButton.IsEnabled = enabled;
+        SeekBar.IsHitTestVisible = enabled;
+
+        PlaylistButton.IsEnabled = enabled;
+        PlaylistButton.Opacity = enabled ? 1 : 0.35;
+
+    }
+
+    // -------------------------------------------------------------- open media
+
+    private async Task OpenPathAsync(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                await OpenFolderAsync(path);
+            }
+            else if (File.Exists(path) && TagReader.IsSupported(path))
+            {
+                await LoadTracksAsync(new List<string> { path });
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowHint($"打开失败：{ex.Message}");
+        }
+    }
+
+    private async Task OpenFolderAsync(string folder)
+    {
+        _lastFolder = folder;
+        ShowHint("正在扫描音乐文件…");
+
+        var files = await Task.Run(() =>
+        {
+            try
+            {
+                return Directory.EnumerateFiles(folder, "*.*", SearchOption.AllDirectories)
+                    .Where(TagReader.IsSupported)
+                    .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            catch
+            {
+                return new List<string>();
+            }
+        });
+
+        if (files.Count == 0)
+        {
+            ShowHint("这个文件夹里没有找到音频文件");
+            return;
+        }
+
+        await LoadTracksAsync(files);
+    }
+
+    private async Task LoadTracksAsync(List<string> files)
+    {
+        ShowHint($"正在读取 {files.Count} 首歌曲的信息…");
+
+        var parsed = await Task.Run(() => files.Select(TagReader.Read).ToList());
+
+        _tracks.Clear();
+        _tracks.AddRange(parsed);
+
+        for (int i = 0; i < _tracks.Count; i++)
+        {
+            _tracks[i].Number = i + 1;
+        }
+
+        _shuffle = false;
+        UpdateShuffleUi();
+        ResetOrder(0);
+
+        PlaylistList.ItemsSource = null;
+        PlaylistList.ItemsSource = _tracks;
+
+        if (_playlistOpen)
+        {
+            RefreshPlaylist();
+        }
+
+        if (_tracks.Count > 0)
+        {
+            SetTransportEnabled(true);
+            await LoadTrackAsync(_order[0], true);
+        }
+    }
+
+    private async Task LoadTrackAsync(int trackIndex, bool play)
+    {
+        if (trackIndex < 0 || trackIndex >= _tracks.Count) return;
+
+        int version = ++_loadVersion;
+        var track = _tracks[trackIndex];
+        _current = track;
+        if (_clipPreviewing) StopClipPreview(false);
+
+        if (PlaylistList.ItemsSource != null)
+        {
+            PlaylistList.SelectedIndex = trackIndex;
+
+            if (_playlistOpen)
+            {
+                PlaylistList.ScrollIntoView(track);
+            }
+        }
+
+        TitleText.Text = track.Title;
+        TitleText.Opacity = 0;
+        FadeTo(TitleText, 1, 320);
+        ArtistText.Text = string.IsNullOrWhiteSpace(track.Artist) ? "未知艺术家" : track.Artist;
+        AlbumText.Text = track.Album;
+        AlbumText.Visibility = _isCompact || string.IsNullOrWhiteSpace(track.Album)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        Title = $"{track.Title} — Souvenir";
+
+        BuildLyrics(track);
+        await UpdateArtAsync(track, version);
+        if (version != _loadVersion) return;
+
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(track.FilePath);
+            if (version != _loadVersion) return;
+
+            _player.Source = MediaSource.CreateFromStorageFile(file);
+            if (play) _player.Play();
+        }
+        catch (Exception ex)
+        {
+            ShowHint($"无法播放：{ex.Message}");
+        }
+    }
+
+    private async Task UpdateArtAsync(Track track, int version)
+    {
+        if (track.Cover is { Length: > 0 })
+        {
+            var cover = await CreateBitmapAsync(track.Cover, 900);
+            var backdrop = await CreateBitmapAsync(track.Cover, 24);
+            if (version != _loadVersion) return;
+
+            CoverPlaceholder.Visibility = Visibility.Collapsed;
+            CoverBrush.ImageSource = cover;
+            CoverArt.Opacity = 0;
+            FadeTo(CoverArt, 1, 480);
+
+            Backdrop.Source = backdrop;
+            FadeTo(Backdrop, 0.40, 640);
+        }
+        else
+        {
+            CoverPlaceholder.Visibility = Visibility.Visible;
+            CoverBrush.ImageSource = null;
+            CoverArt.Opacity = 0;
+            Backdrop.Source = null;
+            Backdrop.Opacity = 0;
+        }
+    }
+
+    private static async Task<BitmapImage?> CreateBitmapAsync(byte[] bytes, int decodeWidth)
+    {
+        try
+        {
+            var bitmap = new BitmapImage { DecodePixelWidth = decodeWidth };
+            using var stream = new MemoryStream(bytes);
+            await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+            return bitmap;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ lyrics
+
+    private void BuildLyrics(Track track)
+    {
+        LyricsPanel.Children.Clear();
+        _lyricBlocks.Clear();
+        _lyricLines.Clear();
+        _lyricIndex = -1;
+
+        var lines = LrcParser.Parse(track.Lyrics, out _lyricsTimed);
+        if (lines.Count == 0)
+        {
+            ShowHint("暂无歌词", "在歌曲旁放一个同名 .lrc 文件即可显示歌词");
+            return;
+        }
+
+        HideHint();
+        _lyricLines.AddRange(lines);
+        LyricsPanel.Opacity = 0;
+
+        foreach (var line in lines)
+        {
+            var block = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(line.Text) ? " " : line.Text,
+                FontSize = _lyricFontSize,
+                FontWeight = FontWeights.Normal,
+                Foreground = ActiveLyricBrush,
+                Opacity = _lyricsTimed ? 0.34 : 0.82,
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = _lyricFontSize * 1.5,
+                LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                Margin = new Thickness(0, 0, 0, _lyricFontSize * 0.9),
+                IsTextSelectionEnabled = false,
+            };
+
+            LyricsPanel.Children.Add(block);
+            _lyricBlocks.Add(block);
+        }
+
+        LyricsScroll.ChangeView(null, 0, null, true);
+        FadeTo(LyricsPanel, 1, 320);
+    }
+
+    private void OnTick()
+    {
+        var session = _player.PlaybackSession;
+        if (session == null) return;
+
+        var duration = session.NaturalDuration;
+        var position = session.Position;
+
+        if (_clipPreviewing && position >= TimeSpan.FromSeconds(_clipEnd))
+        {
+            StopClipPreview(true);
+        }
+
+        if (duration.TotalSeconds > 0.5)
+        {
+            if (!_isSeeking)
+            {
+                double ratio = Math.Clamp(position.TotalSeconds / duration.TotalSeconds, 0, 1);
+                UpdateSeekUi(ratio);
+                PositionText.Text = FormatTime(position);
+            }
+
+            DurationText.Text = FormatTime(duration);
+        }
+
+        if (!_lyricsTimed || _lyricLines.Count == 0) return;
+
+        int index = -1;
+        for (int i = 0; i < _lyricLines.Count; i++)
+        {
+            if (_lyricLines[i].Time <= position) index = i;
+            else break;
+        }
+
+        SetLyricIndex(index);
+    }
+
+    private void SetLyricIndex(int index)
+    {
+        if (index == _lyricIndex) return;
+
+        if (_lyricIndex >= 0 && _lyricIndex < _lyricBlocks.Count)
+        {
+            var previous = _lyricBlocks[_lyricIndex];
+            previous.FontWeight = FontWeights.Normal;
+            previous.Opacity = 0.34;
+        }
+
+        _lyricIndex = index;
+
+        if (index < 0 || index >= _lyricBlocks.Count) return;
+
+        var current = _lyricBlocks[index];
+        current.FontWeight = FontWeights.SemiBold;
+        current.Opacity = 1;
+        ScrollToLyric(index, true);
+    }
+
+    private void ScrollToLyric(int index, bool animate)
+    {
+        if (index < 0 || index >= _lyricBlocks.Count) return;
+
+        var block = _lyricBlocks[index];
+        if (block.ActualHeight <= 0 || LyricsScroll.ViewportHeight <= 0) return;
+
+        try
+        {
+            var point = block.TransformToVisual(LyricsScroll).TransformPoint(new Point(0, 0));
+            double target = LyricsScroll.VerticalOffset + point.Y - (LyricsScroll.ViewportHeight - block.ActualHeight) * 0.42;
+            LyricsScroll.ChangeView(null, Math.Max(0, target), null, !animate);
+        }
+        catch
+        {
+            // element not yet in the visual tree
+        }
+    }
+
+    // -------------------------------------------------------------- transport
+
+    private void TogglePlay()
+    {
+        if (_current == null) return;
+
+        if (_player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+        {
+            _player.Pause();
+        }
+        else
+        {
+            _player.Play();
+        }
+
+        UpdatePlayGlyph();
+    }
+
+    private void Next()
+    {
+        if (_order.Count == 0) return;
+        _pointer = (_pointer + 1) % _order.Count;
+        _ = LoadTrackAsync(_order[_pointer], true);
+    }
+
+    private void Previous()
+    {
+        if (_order.Count == 0) return;
+
+        if (_player.PlaybackSession.Position > TimeSpan.FromSeconds(3))
+        {
+            _player.PlaybackSession.Position = TimeSpan.Zero;
+            return;
+        }
+
+        _pointer = (_pointer - 1 + _order.Count) % _order.Count;
+        _ = LoadTrackAsync(_order[_pointer], true);
+    }
+
+    private void ResetOrder(int currentTrack)
+    {
+        _order = Enumerable.Range(0, _tracks.Count).ToList();
+
+        if (_shuffle && _tracks.Count > 1)
+        {
+            var rest = _order.Where(i => i != currentTrack).ToList();
+            ShuffleInPlace(rest);
+            _order = new List<int> { currentTrack };
+            _order.AddRange(rest);
+        }
+
+        _pointer = Math.Max(0, _order.IndexOf(currentTrack));
+    }
+
+    private static void ShuffleInPlace(List<int> list)
+    {
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = Random.Shared.Next(i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+    }
+
+    private void UpdateShuffleUi()
+    {
+        ShuffleIcon.Foreground = new SolidColorBrush(_shuffle ? Colors.White : Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+        ShuffleButton.Background = new SolidColorBrush(_shuffle ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
+    }
+
+    private void UpdatePlayGlyph()
+    {
+        bool playing = _player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
+        PlayIcon.Glyph = playing ? "\uE769" : "\uE768";
+    }
+
+    private void HandleMediaFailed(MediaPlayerFailedEventArgs args)
+    {
+        _failedStreak++;
+
+        if (_order.Count <= 1 || _failedStreak >= _order.Count)
+        {
+            ShowHint($"无法播放：{args.ErrorMessage}");
+            return;
+        }
+
+        Next();
+    }
+
+    private void CommitSeek(PointerRoutedEventArgs e)
+    {
+        var duration = _player.PlaybackSession.NaturalDuration;
+        if (duration.TotalSeconds <= 0.5) return;
+
+        double width = SeekBar.ActualWidth;
+        if (width <= 0) return;
+
+        double ratio = Math.Clamp(e.GetCurrentPoint(SeekBar).Position.X / width, 0, 1);
+        _player.PlaybackSession.Position = TimeSpan.FromSeconds(duration.TotalSeconds * ratio);
+        UpdateSeekUi(ratio);
+        PositionText.Text = FormatTime(TimeSpan.FromSeconds(duration.TotalSeconds * ratio));
+    }
+
+    private void UpdateSeekUi(double ratio)
+    {
+        double width = SeekBar.ActualWidth;
+        if (width <= 0) return;
+
+        double x = width * ratio;
+        SeekFill.Width = x;
+        SeekThumbDot.Margin = new Thickness(Math.Clamp(x - 4.5, 0, Math.Max(0, width - 9)), 0, 0, 0);
+        SeekThumbDot.Opacity = _isSeeking ? 1 : 0;
+    }
+
+    // ------------------------------------------------------------------ events
+
+    private void PlayButton_Click(object sender, RoutedEventArgs e) => TogglePlay();
+
+    private void NextButton_Click(object sender, RoutedEventArgs e) => Next();
+
+    private void PrevButton_Click(object sender, RoutedEventArgs e) => Previous();
+
+    private void ShuffleButton_Click(object sender, RoutedEventArgs e)
+    {
+        _shuffle = !_shuffle;
+        UpdateShuffleUi();
+
+        if (_tracks.Count == 0) return;
+
+        int currentTrack = _pointer >= 0 && _pointer < _order.Count ? _order[_pointer] : 0;
+        ResetOrder(currentTrack);
+    }
+
+    private async void OpenButton_Click(object sender, RoutedEventArgs e) => await PickAndOpenAsync();
+
+    private async Task PickAndOpenAsync()
+    {
+        string? folder = await FolderPickerDialog.ShowAsync(Root.XamlRoot, _lastFolder);
+        if (string.IsNullOrEmpty(folder)) return;
+
+        await OpenFolderAsync(folder);
+    }
+
+    // --------------------------------------------------------------- playlist
+
+    private void PlaylistButton_Click(object sender, RoutedEventArgs e) => TogglePlaylist();
+
+    private void PlaylistCloseButton_Click(object sender, RoutedEventArgs e) => ClosePlaylist();
+
+    private void TogglePlaylist()
+    {
+        if (_playlistOpen) ClosePlaylist();
+        else OpenPlaylist();
+    }
+
+    private void OpenPlaylist()
+    {
+        _playlistOpen = true;
+        PlaylistPanel.Visibility = Visibility.Visible;
+        PlaylistPanel.Opacity = 1;
+        PlaylistTransform.X = 24;
+        PlaylistButton.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+        PlaylistIcon.Foreground = new SolidColorBrush(Colors.White);
+
+        SetPanelTab(_panelTab);
+        AnimatePlaylist(true);
+    }
+
+    private void ClosePlaylist()
+    {
+        _playlistOpen = false;
+        StopClipPreview(false);
+        PlaylistButton.Background = new SolidColorBrush(Colors.Transparent);
+        PlaylistIcon.Foreground = new SolidColorBrush(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF));
+        AnimatePlaylist(false);
+    }
+
+    private void RefreshPlaylist()
+    {
+        int count = _tracks.Count;
+        PlaylistCount.Text = count == 0 ? "" : $"{count} 首";
+        PlaylistEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PlaylistList.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        if (count == 0) return;
+
+        int current = _pointer >= 0 && _pointer < _order.Count ? _order[_pointer] : -1;
+        if (current < 0 || current >= count) return;
+
+        PlaylistList.SelectedIndex = current;
+        PlaylistList.ScrollIntoView(_tracks[current], ScrollIntoViewAlignment.Leading);
+    }
+
+    private void AnimatePlaylist(bool open)
+    {
+        _playlistStoryboard?.Stop();
+
+        var storyboard = new Storyboard();
+
+        var slide = new DoubleAnimation
+        {
+            From = open ? 24 : 0,
+            To = open ? 0 : 18,
+            Duration = new Duration(TimeSpan.FromMilliseconds(open ? 220 : 130)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        Storyboard.SetTarget(slide, PlaylistTransform);
+        Storyboard.SetTargetProperty(slide, "X");
+        storyboard.Children.Add(slide);
+
+        if (!open)
+        {
+            storyboard.Completed += (_, _) =>
+            {
+                if (!_playlistOpen)
+                {
+                    PlaylistPanel.Visibility = Visibility.Collapsed;
+                }
+            };
+        }
+
+        _playlistStoryboard = storyboard;
+        storyboard.Begin();
+    }
+
+    private async void PlaylistList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not Track track) return;
+
+        int trackIndex = _tracks.IndexOf(track);
+        if (trackIndex < 0) return;
+
+        int queueIndex = _order.IndexOf(trackIndex);
+        if (queueIndex >= 0) _pointer = queueIndex;
+
+        await LoadTrackAsync(trackIndex, true);
+    }
+
+    // ------------------------------------------------------------------- clip
+
+    private void PlaylistTabButton_Click(object sender, RoutedEventArgs e) => SetPanelTab(PanelTab.Playlist);
+
+    private void ClipTabButton_Click(object sender, RoutedEventArgs e) => SetPanelTab(PanelTab.Clip);
+
+    private void SetPanelTab(PanelTab tab)
+    {
+        _panelTab = tab;
+        bool clip = tab == PanelTab.Clip;
+
+        PlaylistView.Visibility = clip ? Visibility.Collapsed : Visibility.Visible;
+        ClipView.Visibility = clip ? Visibility.Visible : Visibility.Collapsed;
+
+        PlaylistTabButton.Background = new SolidColorBrush(clip ? Colors.Transparent : Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+        PlaylistTabLabel.Foreground = new SolidColorBrush(clip ? Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF) : Colors.White);
+        ClipTabButton.Background = new SolidColorBrush(clip ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
+        ClipTabLabel.Foreground = new SolidColorBrush(clip ? Colors.White : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+
+        if (clip)
+        {
+            RefreshClipTab();
+        }
+        else
+        {
+            StopClipPreview(false);
+            RefreshPlaylist();
+        }
+    }
+
+    private void RefreshClipTab(bool resetRange = false)
+    {
+        if (_current == null)
+        {
+            ClipTrackLabel.Text = "还没有播放的歌曲";
+            ClipPreviewHint.Text = "先选一首歌";
+            ClipPreviewHint.Visibility = Visibility.Visible;
+            GenerateClipButton.IsEnabled = false;
+            PreviewClipButton.IsEnabled = false;
+            return;
+        }
+
+        var duration = _player.PlaybackSession.NaturalDuration;
+        double total = Math.Max(1, duration.TotalSeconds);
+
+        bool trackChanged = !ReferenceEquals(_clipTrack, _current);
+        _clipTrack = _current;
+
+        _clipAdjusting = true;
+        ClipStartSlider.Maximum = total;
+        ClipEndSlider.Maximum = total;
+
+        if (trackChanged || resetRange || _clipEnd <= 0.5)
+        {
+            double start = Math.Clamp(Math.Floor(_player.PlaybackSession.Position.TotalSeconds), 0, Math.Max(0, total - 3));
+            _clipStart = start;
+            _clipEnd = Math.Min(total, start + 30);
+        }
+        else
+        {
+            _clipStart = Math.Clamp(_clipStart, 0, Math.Max(0, total - 3));
+            _clipEnd = Math.Clamp(_clipEnd, _clipStart + 3, total);
+        }
+
+        ClipStartSlider.Value = _clipStart;
+        ClipEndSlider.Value = _clipEnd;
+        _clipAdjusting = false;
+
+        ClipTrackLabel.Text = $"{_current.Title} · {_current.DisplayArtist}";
+        UpdateClipLabels();
+
+        bool ready = total >= 5;
+        GenerateClipButton.IsEnabled = ready;
+        PreviewClipButton.IsEnabled = ready;
+        ClipPreviewHint.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+        if (!ready) ClipPreviewHint.Text = "正在读取时长…";
+
+        if (ready) _ = RenderClipThumbnailAsync();
+    }
+
+    private void UpdateClipLabels()
+    {
+        ClipStartText.Text = FormatClock(_clipStart);
+        ClipEndText.Text = FormatClock(_clipEnd);
+        ClipSummary.Text = $"片段长度 {FormatClock(Math.Max(0, _clipEnd - _clipStart))} · 1920×1080";
+    }
+
+    private static string FormatClock(double seconds)
+    {
+        var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return $"{(int)time.TotalMinutes:00}:{time.Seconds:00}";
+    }
+
+    private void ClipSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (_clipAdjusting) return;
+
+        _clipAdjusting = true;
+        if (ReferenceEquals(sender, ClipStartSlider))
+        {
+            if (ClipStartSlider.Value > ClipEndSlider.Value - 3)
+            {
+                ClipStartSlider.Value = Math.Max(0, ClipEndSlider.Value - 3);
+            }
+        }
+        else if (ClipEndSlider.Value < ClipStartSlider.Value + 3)
+        {
+            ClipEndSlider.Value = Math.Min(ClipEndSlider.Maximum, ClipStartSlider.Value + 3);
+        }
+        _clipAdjusting = false;
+
+        _clipStart = ClipStartSlider.Value;
+        _clipEnd = ClipEndSlider.Value;
+        UpdateClipLabels();
+
+        StopClipPreview(true);
+        ScheduleClipThumbnail();
+    }
+
+    private void ScheduleClipThumbnail()
+    {
+        _clipPreviewTimer ??= CreatePreviewTimer();
+        _clipPreviewTimer.Stop();
+        _clipPreviewTimer.Start();
+    }
+
+    private DispatcherTimer CreatePreviewTimer()
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            _ = RenderClipThumbnailAsync();
+        };
+        return timer;
+    }
+
+    private async Task RenderClipThumbnailAsync()
+    {
+        if (_current == null || _panelTab != PanelTab.Clip || !_playlistOpen) return;
+
+        int version = ++_clipPreviewVersion;
+        var track = _current;
+        double at = _clipStart;
+
+        try
+        {
+            byte[] bytes = await Task.Run(() => ClipExporter.RenderStill(track, TimeSpan.FromSeconds(at)));
+            if (version != _clipPreviewVersion) return;
+
+            var bitmap = new BitmapImage();
+            using var stream = new MemoryStream(bytes);
+            await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+
+            if (version != _clipPreviewVersion) return;
+
+            ClipPreviewImage.Source = bitmap;
+            ClipPreviewHint.Visibility = Visibility.Collapsed;
+        }
+        catch
+        {
+            if (version != _clipPreviewVersion) return;
+            ClipPreviewHint.Text = "预览生成失败";
+            ClipPreviewHint.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void PreviewClipButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_clipPreviewing)
+        {
+            StopClipPreview(true);
+            return;
+        }
+
+        if (_current == null) return;
+
+        var session = _player.PlaybackSession;
+        if (session.NaturalDuration.TotalSeconds < 1) return;
+
+        session.Position = TimeSpan.FromSeconds(_clipStart);
+        _player.Play();
+        _clipPreviewing = true;
+        PreviewClipLabel.Text = "停止";
+        PreviewClipButton.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+    }
+
+    private void StopClipPreview(bool pause)
+    {
+        if (!_clipPreviewing) return;
+
+        _clipPreviewing = false;
+        PreviewClipLabel.Text = "预览";
+        PreviewClipButton.Background = new SolidColorBrush(Colors.Transparent);
+
+        if (pause && _player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+        {
+            _player.Pause();
+        }
+    }
+
+    private async void GenerateClipButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_current == null) return;
+
+        var duration = _player.PlaybackSession.NaturalDuration;
+        if (duration.TotalSeconds < 5)
+        {
+            await ShowMessageAsync("暂时无法导出", "这首歌的时长还没准备好，等播放开始后再试。");
+            return;
+        }
+
+        StopClipPreview(false);
+
+        var track = _current;
+        var start = TimeSpan.FromSeconds(_clipStart);
+        var end = TimeSpan.FromSeconds(_clipEnd);
+        string outputDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Souvenir");
+
+        GenerateClipButton.IsEnabled = false;
+        PreviewClipButton.IsEnabled = false;
+        ClipStatus.Visibility = Visibility.Visible;
+        ClipStatus.Text = "正在生成视频…";
+
+        try
+        {
+            string path = await ClipExporter.RenderAsync(
+                track, duration, start, end, outputDirectory, text => ClipStatus.Text = text);
+            ClipStatus.Visibility = Visibility.Collapsed;
+            await ShowMessageAsync("导出完成", path, "打开文件夹", path);
+        }
+        catch (Exception ex)
+        {
+            ClipStatus.Text = $"导出失败：{ex.Message}";
+        }
+        finally
+        {
+            GenerateClipButton.IsEnabled = true;
+            PreviewClipButton.IsEnabled = true;
+        }
+    }
+    private async Task ShowMessageAsync(string title, string message, string? primaryText = null, string? revealPath = null)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            Title = title,
+            Content = new TextBlock
+            {
+                Text = message,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 13,
+                Foreground = new SolidColorBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF)),
+                IsTextSelectionEnabled = true,
+            },
+            CloseButtonText = "完成",
+            PrimaryButtonText = primaryText,
+            DefaultButton = primaryText == null ? ContentDialogButton.Close : ContentDialogButton.Primary,
+        };
+
+        DialogTheme.Apply(dialog);
+
+        var result = await dialog.ShowAsync();
+        if (result != ContentDialogResult.Primary || string.IsNullOrEmpty(revealPath)) return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{revealPath}\"") { UseShellExecute = true });
+        }
+        catch
+        {
+            // ignore explorer failures
+        }
+    }
+
+    private void OnRootPreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        bool control = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & CoreVirtualKeyStates.Down) != 0;
+
+        switch (e.Key)
+        {
+            case VirtualKey.Space when !control:
+                e.Handled = true;
+                TogglePlay();
+                break;
+            case VirtualKey.Right when control:
+                e.Handled = true;
+                Next();
+                break;
+            case VirtualKey.Left when control:
+                e.Handled = true;
+                Previous();
+                break;
+            case VirtualKey.Right:
+                e.Handled = true;
+                SeekBy(5);
+                break;
+            case VirtualKey.Left:
+                e.Handled = true;
+                SeekBy(-5);
+                break;
+            case VirtualKey.O when control:
+                e.Handled = true;
+                _ = PickAndOpenAsync();
+                break;
+            case VirtualKey.L when control:
+                e.Handled = true;
+                TogglePlaylist();
+                break;
+            case VirtualKey.Escape when _playlistOpen:
+                e.Handled = true;
+                ClosePlaylist();
+                break;
+        }
+    }
+
+    private void SeekBar_PointerEntered(object sender, PointerRoutedEventArgs e) =>
+        SeekTrack.Background = TrackHoverBrush;
+
+    private void SeekBar_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isSeeking) SeekTrack.Background = TrackBrush;
+    }
+
+    private void SeekBar_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        var duration = _player.PlaybackSession.NaturalDuration;
+        if (duration.TotalSeconds <= 0.5) return;
+
+        _isSeeking = true;
+        SeekBar.CapturePointer(e.Pointer);
+        CommitSeek(e);
+        e.Handled = true;
+    }
+
+    private void SeekBar_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isSeeking) return;
+        CommitSeek(e);
+    }
+
+    private void SeekBar_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isSeeking) return;
+
+        CommitSeek(e);
+        _isSeeking = false;
+        SeekBar.ReleasePointerCapture(e.Pointer);
+        SeekThumbDot.Opacity = 0;
+    }
+
+    private void SeekBy(double seconds)
+    {
+        var session = _player.PlaybackSession;
+        var duration = session.NaturalDuration;
+        if (duration.TotalSeconds <= 0.5) return;
+
+        var target = session.Position + TimeSpan.FromSeconds(seconds);
+        if (target < TimeSpan.Zero) target = TimeSpan.Zero;
+        if (target > duration) target = duration;
+        session.Position = target;
+
+        PositionText.Text = FormatTime(target);
+        UpdateSeekUi(Math.Clamp(target.TotalSeconds / duration.TotalSeconds, 0, 1));
+    }
+
+    private void Root_DragOver(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+
+        e.AcceptedOperation = DataPackageOperation.Copy;
+
+        if (e.DragUIOverride != null)
+        {
+            e.DragUIOverride.Caption = "添加音乐";
+            e.DragUIOverride.IsCaptionVisible = true;
+            e.DragUIOverride.IsContentVisible = true;
+        }
+    }
+
+    private async void Root_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+
+        var items = await e.DataView.GetStorageItemsAsync();
+
+        var folder = items.OfType<StorageFolder>().FirstOrDefault();
+        if (folder != null)
+        {
+            await OpenFolderAsync(folder.Path);
+            return;
+        }
+
+        var files = items.OfType<StorageFile>()
+            .Select(f => f.Path)
+            .Where(TagReader.IsSupported)
+            .ToList();
+
+        if (files.Count > 0)
+        {
+            await LoadTracksAsync(files);
+        }
+    }
+
+    // ----------------------------------------------------------------- helpers
+
+    private void ShowHint(string text, string? detail = null)
+    {
+        EmptyState.Visibility = Visibility.Collapsed;
+        LyricsHint.Text = text;
+        LyricsHintSub.Text = detail ?? "";
+        LyricsHintSub.Visibility = string.IsNullOrEmpty(detail) ? Visibility.Collapsed : Visibility.Visible;
+        HintPanel.Visibility = Visibility.Visible;
+    }
+
+    private void HideHint() => HintPanel.Visibility = Visibility.Collapsed;
+
+    private static void FadeTo(UIElement element, double opacity, int milliseconds)
+    {
+        var animation = new DoubleAnimation
+        {
+            To = opacity,
+            Duration = new Duration(TimeSpan.FromMilliseconds(milliseconds)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+
+        Storyboard.SetTarget(animation, element);
+        Storyboard.SetTargetProperty(animation, "Opacity");
+
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(animation);
+        storyboard.Begin();
+    }
+
+    private static string FormatTime(TimeSpan time)
+    {
+        if (time < TimeSpan.Zero) time = TimeSpan.Zero;
+        return time.TotalHours >= 1
+            ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
+            : $"{time.Minutes}:{time.Seconds:00}";
+    }
+}

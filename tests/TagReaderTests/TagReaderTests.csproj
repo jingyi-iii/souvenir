@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>TagReaderTests</AssemblyName>
+    <RootNamespace>TagReaderTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Models\Track.cs" Link="Track.cs" />
+    <Compile Include="..\..\Services\TagReader.cs" Link="TagReader.cs" />
+    <Compile Include="..\..\Services\LrcParser.cs" Link="LrcParser.cs" />
+    <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
+  </ItemGroup>
+</Project>
