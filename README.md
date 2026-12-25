@@ -21,6 +21,7 @@ Playlist:
 - **Playback controls** — play / pause, previous, next, sequential playback, shuffle
 - **Playlist** — a slide-out list on the right with track number, title and artist; click to switch tracks, with the current track highlighted and scrolled into view
 - **Focus clip export** — pick a range in the "Clip" tab of the playlist drawer, preview it and render a 1920×1080 MP4
+- **Parametric EQ** — six-band PEQ (peaking, low shelf, high shelf) with a live response curve; applied to playback and clip export
 - **Seeking** — click or drag the progress bar; the jump is applied when you release the mouse
 - **Opening music** — choose a folder from the top right (built-in directory browser, the current folder can be confirmed directly), drop a folder or file onto the window, or pass a path argument at launch
 - **Metadata** — reads embedded covers and lyrics automatically; falls back to a sidecar `.lrc` file when there are no embedded lyrics
@@ -80,6 +81,20 @@ Rendering: each frame is drawn with GDI+ into a 1920×1080 PNG, then Windows `Me
 
 ![Clip frame](shots/clip.png)
 
+## Parametric EQ
+
+The third tab in the playlist drawer is a six-band parametric equalizer:
+
+![Parametric EQ](shots/peq.png)
+
+- Each band is a biquad filter — peaking, low shelf or high shelf — with editable frequency (20 Hz – 20 kHz), gain (−12 … +12 dB) and Q (0.3 – 6)
+- The response curve is drawn live while you drag and reflects every enabled band in the cascade
+- Changes take effect immediately during playback; the switch bypasses the whole EQ
+- Settings save automatically to `%LOCALAPPDATA%\Souvenir\peq.json` and are restored on the next launch
+- Clip export renders the same EQ into the video's audio track
+
+DSP: RBJ cookbook biquads in transposed direct form II, applied to every channel by a sample-provider chain. Playback uses NAudio — Media Foundation for decoding (same WAV / MP3 / FLAC / M4A support as before) and WASAPI for output.
+
 ## Supported formats and tags
 
 | Container | Tag system | Cover | Lyrics |
@@ -119,6 +134,8 @@ Souvenir/
 ├─ MainWindow.xaml                UI layout
 ├─ MainWindow.xaml.cs             Playback, queue, lyrics scrolling, window behavior
 ├─ ClipExporter.cs                Frame-by-frame clip rendering + MediaComposition MP4 muxing
+├─ Services/AudioEngine.cs        NAudio playback: decode → PEQ → WASAPI
+├─ Services/Peq.cs                RBJ biquads, PEQ processor, response curve, JSON store
 ├─ FolderPickerDialog.cs          In-app directory browser
 ├─ DialogTheme.cs                 Shared dialog theming
 ├─ Models/Track.cs                Track model
@@ -146,15 +163,18 @@ python tools/make_demo.py
 ```powershell
 python tests/make_fixtures.py
 dotnet run --project tests/TagReaderTests -- tests/fixtures
+dotnet run --project tests/PeqTests
 ```
 
-This generates tagged MP3 / FLAC / M4A test files and checks title, artist, album, cover and lyrics parsing, along with the LRC timeline logic.
+This generates tagged MP3 / FLAC / M4A test files and checks title, artist, album, cover and lyrics parsing, along with the LRC timeline logic. `PeqTests` verifies the biquad frequency responses (peak / low shelf / high shelf), bypass, stereo processing, live coefficient updates, and the offline segment renderer.
 
 ## Known limitations
 
 - OGG / Opus / WMA / APE tags are not parsed yet (the player can still play them, just without cover art or lyrics)
 - Synchronized lyrics are LRC-only; ID3 `SYLT` is not supported
 - No playlist management UI (the folder order is the playlist), no volume control, no repeat-one
+- The PEQ has six bands and no preset manager yet; the current curve is the only persisted setting
+- There is no output limiter, so a large boost near full scale can clip
 - The first scan of a large folder parses tags on a background thread; the UI shows a hint but no progress bar
 - Crossing the standard/compact threshold (760×500 DIP) makes the cover size jump once instead of animating
 - The top and bottom edges of the lyrics viewport clip half a line; no fade mask yet

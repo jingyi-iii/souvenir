@@ -5,6 +5,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -16,8 +17,6 @@ using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Graphics;
-using Windows.Media.Core;
-using Windows.Media.Playback;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.System;
@@ -32,12 +31,18 @@ public sealed partial class MainWindow : Window
     {
         Playlist,
         Clip,
+        Peq,
     }
     private static readonly SolidColorBrush ActiveLyricBrush = new(Colors.White);
     private static readonly SolidColorBrush TrackBrush = new(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
     private static readonly SolidColorBrush TrackHoverBrush = new(Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
 
-    private readonly MediaPlayer _player = new();
+    private readonly AudioEngine _engine = new();
+    private PeqSettings _peq = PeqSettings.CreateDefault();
+    private readonly List<Button> _peqBandButtons = new();
+    private int _peqBand;
+    private bool _peqSyncing;
+    private DispatcherTimer? _peqSaveTimer;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private readonly List<Track> _tracks = new();
     private readonly List<LyricLine> _lyricLines = new();
@@ -72,23 +77,17 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        _peqSyncing = true;
         InitializeComponent();
+        _peqSyncing = false;
         Title = "Souvenir";
         ConfigureWindow();
 
-        _player.AutoPlay = false;
-        _player.AudioCategory = MediaPlayerAudioCategory.Media;
-        _player.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(() =>
-        {
-            _failedStreak = 0;
-            if (_panelTab == PanelTab.Clip && _playlistOpen)
-            {
-                RefreshClipTab(resetRange: true);
-            }
-        });
-        _player.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(Next);
-        _player.MediaFailed += (_, args) => DispatcherQueue.TryEnqueue(() => HandleMediaFailed(args));
-        _player.PlaybackSession.PlaybackStateChanged += (_, _) => DispatcherQueue.TryEnqueue(UpdatePlayGlyph);
+        _peq = PeqStore.Load();
+        _engine.PlaybackEnded += (_, _) => DispatcherQueue.TryEnqueue(Next);
+        _engine.StateChanged += (_, _) => DispatcherQueue.TryEnqueue(UpdatePlayGlyph);
+        _engine.Failed += (_, message) => DispatcherQueue.TryEnqueue(() => HandleMediaFailed(message));
+        _engine.ApplyPeq(_peq);
 
         _timer.Tick += (_, _) => OnTick();
         _timer.Start();
@@ -103,9 +102,12 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _timer.Stop();
-            _player.Dispose();
+            _peqSaveTimer?.Stop();
+            PeqStore.Save(_peq);
+            _engine.Dispose();
         };
 
+        BuildPeqUi();
         UpdateShuffleUi();
         UpdatePlayGlyph();
         SetTransportEnabled(false);
@@ -418,15 +420,20 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(track.FilePath);
+            _engine.Load(track.FilePath);
             if (version != _loadVersion) return;
 
-            _player.Source = MediaSource.CreateFromStorageFile(file);
-            if (play) _player.Play();
+            _failedStreak = 0;
+            if (_panelTab == PanelTab.Clip && _playlistOpen)
+            {
+                RefreshClipTab(resetRange: true);
+            }
+
+            if (play) _engine.Play();
         }
         catch (Exception ex)
         {
-            ShowHint($"无法播放：{ex.Message}");
+            HandleMediaFailed(ex.Message);
         }
     }
 
@@ -517,11 +524,8 @@ public sealed partial class MainWindow : Window
 
     private void OnTick()
     {
-        var session = _player.PlaybackSession;
-        if (session == null) return;
-
-        var duration = session.NaturalDuration;
-        var position = session.Position;
+        var duration = _engine.Duration;
+        var position = _engine.Position;
 
         if (_clipPreviewing && position >= TimeSpan.FromSeconds(_clipEnd))
         {
@@ -598,13 +602,13 @@ public sealed partial class MainWindow : Window
     {
         if (_current == null) return;
 
-        if (_player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+        if (_engine.IsPlaying)
         {
-            _player.Pause();
+            _engine.Pause();
         }
         else
         {
-            _player.Play();
+            _engine.Play();
         }
 
         UpdatePlayGlyph();
@@ -621,9 +625,9 @@ public sealed partial class MainWindow : Window
     {
         if (_order.Count == 0) return;
 
-        if (_player.PlaybackSession.Position > TimeSpan.FromSeconds(3))
+        if (_engine.Position > TimeSpan.FromSeconds(3))
         {
-            _player.PlaybackSession.Position = TimeSpan.Zero;
+            _engine.Position = TimeSpan.Zero;
             return;
         }
 
@@ -663,17 +667,17 @@ public sealed partial class MainWindow : Window
 
     private void UpdatePlayGlyph()
     {
-        bool playing = _player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
+        bool playing = _engine.IsPlaying;
         PlayIcon.Glyph = playing ? "\uE769" : "\uE768";
     }
 
-    private void HandleMediaFailed(MediaPlayerFailedEventArgs args)
+    private void HandleMediaFailed(string message)
     {
         _failedStreak++;
 
         if (_order.Count <= 1 || _failedStreak >= _order.Count)
         {
-            ShowHint($"无法播放：{args.ErrorMessage}");
+            ShowHint($"无法播放：{message}");
             return;
         }
 
@@ -682,14 +686,14 @@ public sealed partial class MainWindow : Window
 
     private void CommitSeek(PointerRoutedEventArgs e)
     {
-        var duration = _player.PlaybackSession.NaturalDuration;
+        var duration = _engine.Duration;
         if (duration.TotalSeconds <= 0.5) return;
 
         double width = SeekBar.ActualWidth;
         if (width <= 0) return;
 
         double ratio = Math.Clamp(e.GetCurrentPoint(SeekBar).Position.X / width, 0, 1);
-        _player.PlaybackSession.Position = TimeSpan.FromSeconds(duration.TotalSeconds * ratio);
+        _engine.Position = TimeSpan.FromSeconds(duration.TotalSeconds * ratio);
         UpdateSeekUi(ratio);
         PositionText.Text = FormatTime(TimeSpan.FromSeconds(duration.TotalSeconds * ratio));
     }
@@ -835,28 +839,40 @@ public sealed partial class MainWindow : Window
 
     private void ClipTabButton_Click(object sender, RoutedEventArgs e) => SetPanelTab(PanelTab.Clip);
 
+    private void PeqTabButton_Click(object sender, RoutedEventArgs e) => SetPanelTab(PanelTab.Peq);
+
     private void SetPanelTab(PanelTab tab)
     {
         _panelTab = tab;
-        bool clip = tab == PanelTab.Clip;
 
-        PlaylistView.Visibility = clip ? Visibility.Collapsed : Visibility.Visible;
-        ClipView.Visibility = clip ? Visibility.Visible : Visibility.Collapsed;
+        PlaylistView.Visibility = tab == PanelTab.Playlist ? Visibility.Visible : Visibility.Collapsed;
+        ClipView.Visibility = tab == PanelTab.Clip ? Visibility.Visible : Visibility.Collapsed;
+        PeqView.Visibility = tab == PanelTab.Peq ? Visibility.Visible : Visibility.Collapsed;
 
-        PlaylistTabButton.Background = new SolidColorBrush(clip ? Colors.Transparent : Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
-        PlaylistTabLabel.Foreground = new SolidColorBrush(clip ? Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF) : Colors.White);
-        ClipTabButton.Background = new SolidColorBrush(clip ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
-        ClipTabLabel.Foreground = new SolidColorBrush(clip ? Colors.White : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+        StylePanelTab(PlaylistTabButton, PlaylistTabLabel, tab == PanelTab.Playlist);
+        StylePanelTab(ClipTabButton, ClipTabLabel, tab == PanelTab.Clip);
+        StylePanelTab(PeqTabButton, PeqTabLabel, tab == PanelTab.Peq);
 
-        if (clip)
+        if (tab == PanelTab.Clip)
         {
             RefreshClipTab();
+        }
+        else if (tab == PanelTab.Peq)
+        {
+            StopClipPreview(false);
+            SyncPeqUi();
         }
         else
         {
             StopClipPreview(false);
             RefreshPlaylist();
         }
+    }
+
+    private static void StylePanelTab(Button button, TextBlock label, bool active)
+    {
+        button.Background = new SolidColorBrush(active ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
+        label.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
     }
 
     private void RefreshClipTab(bool resetRange = false)
@@ -871,7 +887,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var duration = _player.PlaybackSession.NaturalDuration;
+        var duration = _engine.Duration;
         double total = Math.Max(1, duration.TotalSeconds);
 
         bool trackChanged = !ReferenceEquals(_clipTrack, _current);
@@ -883,7 +899,7 @@ public sealed partial class MainWindow : Window
 
         if (trackChanged || resetRange || _clipEnd <= 0.5)
         {
-            double start = Math.Clamp(Math.Floor(_player.PlaybackSession.Position.TotalSeconds), 0, Math.Max(0, total - 3));
+            double start = Math.Clamp(Math.Floor(_engine.Position.TotalSeconds), 0, Math.Max(0, total - 3));
             _clipStart = start;
             _clipEnd = Math.Min(total, start + 30);
         }
@@ -1006,11 +1022,10 @@ public sealed partial class MainWindow : Window
 
         if (_current == null) return;
 
-        var session = _player.PlaybackSession;
-        if (session.NaturalDuration.TotalSeconds < 1) return;
+        if (_engine.Duration.TotalSeconds < 1) return;
 
-        session.Position = TimeSpan.FromSeconds(_clipStart);
-        _player.Play();
+        _engine.Position = TimeSpan.FromSeconds(_clipStart);
+        _engine.Play();
         _clipPreviewing = true;
         PreviewClipLabel.Text = "停止";
         PreviewClipButton.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
@@ -1024,9 +1039,9 @@ public sealed partial class MainWindow : Window
         PreviewClipLabel.Text = "预览";
         PreviewClipButton.Background = new SolidColorBrush(Colors.Transparent);
 
-        if (pause && _player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+        if (pause && _engine.IsPlaying)
         {
-            _player.Pause();
+            _engine.Pause();
         }
     }
 
@@ -1034,7 +1049,7 @@ public sealed partial class MainWindow : Window
     {
         if (_current == null) return;
 
-        var duration = _player.PlaybackSession.NaturalDuration;
+        var duration = _engine.Duration;
         if (duration.TotalSeconds < 5)
         {
             await ShowMessageAsync("暂时无法导出", "这首歌的时长还没准备好，等播放开始后再试。");
@@ -1057,7 +1072,7 @@ public sealed partial class MainWindow : Window
         try
         {
             string path = await ClipExporter.RenderAsync(
-                track, duration, start, end, outputDirectory, text => ClipStatus.Text = text);
+                track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq);
             ClipStatus.Visibility = Visibility.Collapsed;
             await ShowMessageAsync("导出完成", path, "打开文件夹", path);
         }
@@ -1070,6 +1085,223 @@ public sealed partial class MainWindow : Window
             GenerateClipButton.IsEnabled = true;
             PreviewClipButton.IsEnabled = true;
         }
+    }
+    // --------------------------------------------------------------- equalizer
+
+    private void BuildPeqUi()
+    {
+        for (int i = 0; i < _peq.Bands.Count; i++)
+        {
+            int index = i;
+            var label = new TextBlock
+            {
+                Text = (i + 1).ToString(),
+                FontSize = 12,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+
+            var button = new Button
+            {
+                Width = 44,
+                Height = 30,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(15),
+                Style = (Style)Application.Current.Resources["GhostButtonStyle"],
+                Content = label,
+            };
+            AutomationProperties.SetName(button, $"频段 {i + 1}");
+            button.Click += (_, _) => SelectPeqBand(index);
+
+            _peqBandButtons.Add(button);
+            PeqBandChips.Children.Add(button);
+        }
+
+        _peqBand = 0;
+        SyncPeqUi();
+    }
+
+    private void SelectPeqBand(int index)
+    {
+        _peqBand = Math.Clamp(index, 0, _peq.Bands.Count - 1);
+        SyncPeqUi();
+    }
+
+    private void SyncPeqUi()
+    {
+        if (_peq.Bands.Count == 0) return;
+
+        _peqBand = Math.Clamp(_peqBand, 0, _peq.Bands.Count - 1);
+        _peqSyncing = true;
+
+        try
+        {
+            PeqEnableSwitch.IsOn = _peq.Enabled;
+
+            for (int i = 0; i < _peqBandButtons.Count; i++)
+            {
+                bool selected = i == _peqBand;
+                _peqBandButtons[i].Background = new SolidColorBrush(selected ? Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
+                if (_peqBandButtons[i].Content is TextBlock text)
+                {
+                    text.Foreground = new SolidColorBrush(selected ? Colors.White : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+                }
+            }
+
+            var band = _peq.Bands[_peqBand];
+            PeqBandTitle.Text = $"频段 {_peqBand + 1}";
+            PeqTypeCombo.SelectedIndex = band.Type switch
+            {
+                PeqFilterType.LowShelf => 1,
+                PeqFilterType.HighShelf => 2,
+                _ => 0,
+            };
+
+            PeqFrequencySlider.Value = FrequencyToSlider(band.Frequency);
+            PeqGainSlider.Value = band.GainDb;
+            PeqQSlider.Value = band.Q;
+
+            PeqTypeCombo.IsEnabled = _peq.Enabled;
+            PeqFrequencySlider.IsEnabled = _peq.Enabled;
+            PeqGainSlider.IsEnabled = _peq.Enabled;
+            PeqQSlider.IsEnabled = _peq.Enabled;
+
+            UpdatePeqValueLabels();
+        }
+        finally
+        {
+            _peqSyncing = false;
+        }
+
+        UpdatePeqCurve();
+    }
+
+    private void UpdatePeqValueLabels()
+    {
+        if (_peq.Bands.Count == 0) return;
+
+        var band = _peq.Bands[_peqBand];
+        PeqFrequencyText.Text = FormatPeqFrequency(band.Frequency);
+        PeqGainText.Text = $"{(band.GainDb >= 0 ? "+" : "")}{band.GainDb:0.0} dB";
+        PeqQText.Text = band.Q.ToString("0.0");
+    }
+
+    private static string FormatPeqFrequency(double frequency) =>
+        frequency >= 1000 ? $"{frequency / 1000:0.0} kHz" : $"{frequency:0} Hz";
+
+    private static double SliderToFrequency(double value) =>
+        PeqSettings.MinFrequency * Math.Pow(
+            PeqSettings.MaxFrequency / PeqSettings.MinFrequency,
+            Math.Clamp(value, 0, 1000) / 1000.0);
+
+    private static double FrequencyToSlider(double frequency) =>
+        Math.Clamp(
+            1000.0 * Math.Log(Math.Clamp(frequency, PeqSettings.MinFrequency, PeqSettings.MaxFrequency) / PeqSettings.MinFrequency) /
+            Math.Log(PeqSettings.MaxFrequency / PeqSettings.MinFrequency),
+            0, 1000);
+
+    private void PeqSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (_peqSyncing) return;
+
+        var band = _peq.Bands[_peqBand];
+
+        if (ReferenceEquals(sender, PeqFrequencySlider))
+        {
+            band.Frequency = Math.Round(SliderToFrequency(PeqFrequencySlider.Value), 1);
+        }
+        else if (ReferenceEquals(sender, PeqGainSlider))
+        {
+            band.GainDb = Math.Round(PeqGainSlider.Value, 1);
+        }
+        else if (ReferenceEquals(sender, PeqQSlider))
+        {
+            band.Q = Math.Round(PeqQSlider.Value, 2);
+        }
+
+        UpdatePeqValueLabels();
+        CommitPeqChange();
+    }
+
+    private void PeqTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_peqSyncing) return;
+
+        var band = _peq.Bands[_peqBand];
+        band.Type = PeqTypeCombo.SelectedIndex switch
+        {
+            1 => PeqFilterType.LowShelf,
+            2 => PeqFilterType.HighShelf,
+            _ => PeqFilterType.Peak,
+        };
+
+        CommitPeqChange();
+    }
+
+    private void PeqEnableSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_peqSyncing) return;
+
+        _peq.Enabled = PeqEnableSwitch.IsOn;
+
+        PeqTypeCombo.IsEnabled = _peq.Enabled;
+        PeqFrequencySlider.IsEnabled = _peq.Enabled;
+        PeqGainSlider.IsEnabled = _peq.Enabled;
+        PeqQSlider.IsEnabled = _peq.Enabled;
+
+        CommitPeqChange();
+    }
+
+    private void PeqResetButton_Click(object sender, RoutedEventArgs e)
+    {
+        _peq.ResetBands();
+        SyncPeqUi();
+        CommitPeqChange();
+    }
+
+    private void CommitPeqChange()
+    {
+        _engine.ApplyPeq(_peq);
+        UpdatePeqCurve();
+        SavePeqSoon();
+    }
+
+    private void SavePeqSoon()
+    {
+        if (_peqSaveTimer == null)
+        {
+            _peqSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            _peqSaveTimer.Tick += (_, _) =>
+            {
+                _peqSaveTimer!.Stop();
+                PeqStore.Save(_peq);
+            };
+        }
+
+        _peqSaveTimer.Stop();
+        _peqSaveTimer.Start();
+    }
+
+    private void UpdatePeqCurve()
+    {
+        const int pointCount = 140;
+        const double canvasWidth = 300;
+        const double centerY = 55;
+        const double rangeY = 37; // pixels for ±15 dB
+
+        double sampleRate = _engine.SampleRate > 0 ? _engine.SampleRate : 48000;
+
+        var points = new PointCollection();
+        for (int i = 0; i < pointCount; i++)
+        {
+            double t = i / (double)(pointCount - 1);
+            double frequency = PeqSettings.MinFrequency *
+                Math.Pow(PeqSettings.MaxFrequency / PeqSettings.MinFrequency, t);
+            double db = Math.Clamp(PeqResponse.Db(_peq, frequency, sampleRate), -15, 15);
+            points.Add(new Point(t * canvasWidth, centerY - db / 15 * rangeY));
+        }
+
+        PeqCurve.Points = points;
+        PeqCurve.Opacity = _peq.Enabled ? 1 : 0.28;
     }
     private async Task ShowMessageAsync(string title, string message, string? primaryText = null, string? revealPath = null)
     {
@@ -1156,7 +1388,7 @@ public sealed partial class MainWindow : Window
 
     private void SeekBar_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        var duration = _player.PlaybackSession.NaturalDuration;
+        var duration = _engine.Duration;
         if (duration.TotalSeconds <= 0.5) return;
 
         _isSeeking = true;
@@ -1183,14 +1415,13 @@ public sealed partial class MainWindow : Window
 
     private void SeekBy(double seconds)
     {
-        var session = _player.PlaybackSession;
-        var duration = session.NaturalDuration;
+        var duration = _engine.Duration;
         if (duration.TotalSeconds <= 0.5) return;
 
-        var target = session.Position + TimeSpan.FromSeconds(seconds);
+        var target = _engine.Position + TimeSpan.FromSeconds(seconds);
         if (target < TimeSpan.Zero) target = TimeSpan.Zero;
         if (target > duration) target = duration;
-        session.Position = target;
+        _engine.Position = target;
 
         PositionText.Text = FormatTime(target);
         UpdateSeekUi(Math.Clamp(target.TotalSeconds / duration.TotalSeconds, 0, 1));

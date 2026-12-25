@@ -26,7 +26,8 @@ internal static class ClipExporter
         TimeSpan start,
         TimeSpan end,
         string outputDirectory,
-        Action<string>? report = null)
+        Action<string>? report = null,
+        PeqSettings? peq = null)
     {
         var states = BuildStates(track, start, end);
 
@@ -57,10 +58,24 @@ internal static class ClipExporter
                 composition.Clips.Add(clip);
             }
 
-            var audioFile = await StorageFile.GetFileFromPathAsync(track.FilePath);
+            string audioPath = track.FilePath;
+            TimeSpan audioTrimStart = start;
+            TimeSpan audioTrimEnd = totalDuration - end;
+
+            if (peq is { Enabled: true } && peq.HasActiveGain)
+            {
+                report?.Invoke("正在应用均衡器…");
+                string filtered = Path.Combine(tempDir, "audio-peq.wav");
+                await Task.Run(() => PeqRenderer.RenderSegment(track.FilePath, start, end, peq, filtered));
+                audioPath = filtered;
+                audioTrimStart = TimeSpan.Zero;
+                audioTrimEnd = TimeSpan.Zero;
+            }
+
+            var audioFile = await StorageFile.GetFileFromPathAsync(audioPath);
             var audio = await BackgroundAudioTrack.CreateFromFileAsync(audioFile);
-            audio.TrimTimeFromStart = start;
-            audio.TrimTimeFromEnd = totalDuration - end;
+            audio.TrimTimeFromStart = audioTrimStart;
+            audio.TrimTimeFromEnd = audioTrimEnd;
             composition.BackgroundAudioTracks.Add(audio);
 
             Directory.CreateDirectory(outputDirectory);

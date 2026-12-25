@@ -287,6 +287,16 @@
                             Style="{StaticResource GhostButtonStyle}">
                             <TextBlock x:Name="ClipTabLabel" HorizontalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="片段" />
                         </Button>
+                        <Button
+                            x:Name="PeqTabButton"
+                            Width="70"
+                            Height="30"
+                            Padding="12,0"
+                            Click="PeqTabButton_Click"
+                            CornerRadius="15"
+                            Style="{StaticResource GhostButtonStyle}">
+                            <TextBlock x:Name="PeqTabLabel" HorizontalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="均衡器" />
+                        </Button>
                     </StackPanel>
                     <Button
                         x:Name="PlaylistCloseButton"
@@ -507,6 +517,197 @@
                             Text=""
                             TextWrapping="Wrap"
                             Visibility="Collapsed" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!--  Equalizer tab  -->
+                <ScrollViewer
+                    x:Name="PeqView"
+                    Grid.Row="1"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                    Visibility="Collapsed">
+                    <StackPanel Padding="18,0,18,14" Spacing="10">
+                        <Grid>
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Foreground="#E6FFFFFF"
+                                Text="参数均衡器 PEQ" />
+                            <StackPanel
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal"
+                                Spacing="2">
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    FontSize="11"
+                                    Foreground="#8CFFFFFF"
+                                    Text="启用" />
+                                <ToggleSwitch
+                                    x:Name="PeqEnableSwitch"
+                                    AutomationProperties.Name="启用均衡器"
+                                    MinWidth="0"
+                                    OffContent=""
+                                    OnContent=""
+                                    Toggled="PeqEnableSwitch_Toggled" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Border
+                            Height="122"
+                            Background="#121216"
+                            BorderBrush="#1FFFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="10">
+                            <Grid>
+                                <Viewbox Margin="10,8" Stretch="Fill">
+                                    <Canvas x:Name="PeqCanvas" Width="300" Height="110">
+                                        <Line X1="0" X2="300" Y1="18" Y2="18" Stroke="#14FFFFFF" StrokeThickness="1" />
+                                        <Line X1="0" X2="300" Y1="55" Y2="55" Stroke="#2EFFFFFF" StrokeThickness="1" />
+                                        <Line X1="0" X2="300" Y1="92" Y2="92" Stroke="#14FFFFFF" StrokeThickness="1" />
+                                        <Polyline x:Name="PeqCurve" Points="0,55 300,55" Stroke="#FFFFFFFF" StrokeThickness="1.8" StrokeLineJoin="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock
+                                    Margin="0,0,8,4"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Bottom"
+                                    FontSize="9"
+                                    Foreground="#40FFFFFF"
+                                    Text="±15 dB" />
+                            </Grid>
+                        </Border>
+
+                        <StackPanel
+                            x:Name="PeqBandChips"
+                            HorizontalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="4" />
+
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                x:Name="PeqBandTitle"
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="#E6FFFFFF"
+                                Text="频段 1" />
+                            <ComboBox
+                                x:Name="PeqTypeCombo"
+                                AutomationProperties.Name="滤波器类型"
+                                Grid.Column="1"
+                                Width="92"
+                                FontSize="12"
+                                SelectionChanged="PeqTypeCombo_SelectionChanged">
+                                <ComboBoxItem Content="峰值" />
+                                <ComboBoxItem Content="低架" />
+                                <ComboBoxItem Content="高架" />
+                            </ComboBox>
+                        </Grid>
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="频率" />
+                            <Slider
+                                x:Name="PeqFrequencySlider"
+                                AutomationProperties.Name="中心频率"
+                                Grid.Column="1"
+                                Margin="0,-6,0,-6"
+                                Maximum="1000"
+                                Minimum="0"
+                                StepFrequency="1"
+                                ValueChanged="PeqSlider_ValueChanged" />
+                            <TextBlock
+                                x:Name="PeqFrequencyText"
+                                Grid.Column="2"
+                                Width="62"
+                                VerticalAlignment="Center"
+                                FontSize="11.5"
+                                Foreground="#E6FFFFFF"
+                                Text="1000 Hz"
+                                TextAlignment="Right" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="增益" />
+                            <Slider
+                                x:Name="PeqGainSlider"
+                                AutomationProperties.Name="增益"
+                                Grid.Column="1"
+                                Margin="0,-6,0,-6"
+                                Maximum="12"
+                                Minimum="-12"
+                                StepFrequency="0.5"
+                                ValueChanged="PeqSlider_ValueChanged" />
+                            <TextBlock
+                                x:Name="PeqGainText"
+                                Grid.Column="2"
+                                Width="62"
+                                VerticalAlignment="Center"
+                                FontSize="11.5"
+                                Foreground="#E6FFFFFF"
+                                Text="0.0 dB"
+                                TextAlignment="Right" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="Q 值" />
+                            <Slider
+                                x:Name="PeqQSlider"
+                                AutomationProperties.Name="Q 值"
+                                Grid.Column="1"
+                                Margin="0,-6,0,-6"
+                                Maximum="6"
+                                Minimum="0.3"
+                                StepFrequency="0.1"
+                                ValueChanged="PeqSlider_ValueChanged" />
+                            <TextBlock
+                                x:Name="PeqQText"
+                                Grid.Column="2"
+                                Width="62"
+                                VerticalAlignment="Center"
+                                FontSize="11.5"
+                                Foreground="#E6FFFFFF"
+                                Text="1.0"
+                                TextAlignment="Right" />
+                        </Grid>
+
+                        <Grid>
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="10.5"
+                                Foreground="#59FFFFFF"
+                                Text="拖动即生效 · 自动保存" />
+                            <Button
+                                x:Name="PeqResetButton"
+                                AutomationProperties.Name="重置为平直"
+                                Width="86"
+                                Height="28"
+                                HorizontalAlignment="Right"
+                                Click="PeqResetButton_Click"
+                                CornerRadius="14"
+                                Style="{StaticResource GhostButtonStyle}">
+                                <TextBlock FontSize="11" Foreground="#D9FFFFFF" Text="重置平直" />
+                            </Button>
+                        </Grid>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
