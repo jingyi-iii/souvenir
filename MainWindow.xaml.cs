@@ -772,7 +772,7 @@ public sealed partial class MainWindow : Window
         Next();
     }
 
-    private void CommitSeek(PointerRoutedEventArgs e)
+    private void CommitSeek(PointerRoutedEventArgs e, bool apply = true)
     {
         var duration = _engine.Duration;
         if (duration.TotalSeconds <= 0.5) return;
@@ -781,9 +781,14 @@ public sealed partial class MainWindow : Window
         if (width <= 0) return;
 
         double ratio = Math.Clamp(e.GetCurrentPoint(SeekBar).Position.X / width, 0, 1);
-        _engine.Position = TimeSpan.FromSeconds(duration.TotalSeconds * ratio);
+        var target = TimeSpan.FromSeconds(duration.TotalSeconds * ratio);
+
+        // While dragging, only move the thumb and time; the seek is applied on release
+        // (a FLAC seek rebuilds the decode pipeline, so doing it on every move would lag).
+        if (apply) _engine.Position = target;
+
         UpdateSeekUi(ratio);
-        PositionText.Text = FormatTime(TimeSpan.FromSeconds(duration.TotalSeconds * ratio));
+        PositionText.Text = FormatTime(target);
     }
 
     private void UpdateSeekUi(double ratio)
@@ -1785,14 +1790,14 @@ public sealed partial class MainWindow : Window
 
         _isSeeking = true;
         SeekBar.CapturePointer(e.Pointer);
-        CommitSeek(e);
+        CommitSeek(e, apply: false);
         e.Handled = true;
     }
 
     private void SeekBar_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (!_isSeeking) return;
-        CommitSeek(e);
+        CommitSeek(e, apply: false);
     }
 
     private void SeekBar_PointerReleased(object sender, PointerRoutedEventArgs e)

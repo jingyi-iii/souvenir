@@ -390,15 +390,31 @@ public static class PeqRenderer
     public static void RenderSegment(string sourcePath, TimeSpan start, TimeSpan end, PeqSettings settings, string outputWav)
     {
         using var reader = new MediaFoundationReader(sourcePath);
-        if (start > TimeSpan.Zero) reader.CurrentTime = start;
+        var source = reader.ToSampleProvider();
 
-        var provider = new PeqProcessor(reader.ToSampleProvider());
+        if (start > TimeSpan.Zero)
+        {
+            // Media Foundation's FLAC seek is unreliable, so advance by decoding and
+            // discarding samples (about 0.1 s for three minutes of FLAC).
+            long skip = (long)(start.TotalSeconds * reader.WaveFormat.SampleRate) * reader.WaveFormat.Channels;
+            var discard = new float[8192];
+            long skipped = 0;
+            while (skipped < skip)
+            {
+                int read = source.Read(discard, 0, (int)Math.Min(discard.Length, skip - skipped));
+                if (read <= 0) break;
+                skipped += read;
+            }
+        }
+
+        var provider = new PeqProcessor(source);
         provider.Update(settings);
 
         long samples = (long)Math.Max(0, (end - start).TotalSeconds * reader.WaveFormat.SampleRate) * reader.WaveFormat.Channels;
         var limited = new LengthLimitedSampleProvider(provider, samples);
         WaveFileWriter.CreateWaveFile16(outputWav, limited);
     }
+
 }
 
 /// <summary>Friendly starting points for the equalizer, offered before the six-band editor.</summary>
