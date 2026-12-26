@@ -34,21 +34,44 @@ internal static class ClipExporter
         string tempDir = Path.Combine(Path.GetTempPath(), "souvenir-clip-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
 
+        var syncContext = SynchronizationContext.Current;
+
+        void Report(string text)
+        {
+            if (report == null) return;
+            if (syncContext != null && SynchronizationContext.Current != syncContext)
+            {
+                syncContext.Post(_ => report(text), null);
+            }
+            else
+            {
+                report(text);
+            }
+        }
+
         try
         {
-            using var cover = LoadCover(track);
-
             var framePaths = new List<string>(states.Count);
             for (int i = 0; i < states.Count; i++)
             {
-                report?.Invoke($"正在绘制画面 {i + 1}/{states.Count}…");
-                string path = Path.Combine(tempDir, $"frame{i:00}.png");
-                RenderFrame(track, cover, states, i, path);
-                framePaths.Add(path);
-                await Task.Yield();
+                framePaths.Add(Path.Combine(tempDir, $"frame{i:00}.png"));
             }
 
-            report?.Invoke("正在合成视频…");
+            Report("正在绘制画面…");
+
+            // GDI+ drawing and PNG encoding are CPU-bound; keep them off the UI thread
+            // so the window stays responsive while the clip is being prepared.
+            await Task.Run(() =>
+            {
+                using var cover = LoadCover(track);
+                for (int i = 0; i < states.Count; i++)
+                {
+                    RenderFrame(track, cover, states, i, framePaths[i]);
+                    Report($"正在绘制画面 {i + 1}/{states.Count}…");
+                }
+            });
+
+            Report("正在合成视频…");
 
             var composition = new MediaComposition();
             for (int i = 0; i < states.Count; i++)
@@ -64,7 +87,7 @@ internal static class ClipExporter
 
             if (peq is { Enabled: true } && peq.HasActiveGain)
             {
-                report?.Invoke("正在应用均衡器…");
+                Report("正在应用均衡器…");
                 string filtered = Path.Combine(tempDir, "audio-peq.wav");
                 await Task.Run(() => PeqRenderer.RenderSegment(track.FilePath, start, end, peq, filtered));
                 audioPath = filtered;
