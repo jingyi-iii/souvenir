@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Text;
 using Windows.Media.Editing;
 using Windows.Media.Transcoding;
 using Windows.Media.MediaProperties;
@@ -360,40 +361,169 @@ internal static class ClipExporter
         }
     }
 
+    private const float LyricsCenterY = 540f;
+    private const float LyricsLeft = 880f;
+    private const float LyricsWidth = 900f;
+    private const float LyricsRowHeight = 64f;
+    private const float LyricsLineGap = 36f;
+    private const float LyricsBandTop = 150f;
+    private const float LyricsBandBottom = 930f;
+    private const float LyricsFadeHeight = 70f;
+
+    private sealed class LyricLayout
+    {
+        public List<string> Lines { get; } = new();
+        public List<string[]> Rows { get; } = new();
+        public List<float> Top { get; } = new();
+        public List<float> Slot { get; } = new();
+    }
+
+    private static readonly object LayoutGate = new();
+    private static LyricLayout? _layoutCache;
+    private static string? _layoutCacheKey;
+
+    /// <summary>
+    /// Wraps each lyric line to the column width and computes its vertical slot.
+    /// Lines are wrapped with the active (largest) font so the row breaks are fixed
+    /// whether the line is highlighted or not; a slot is one row (100 px) per row plus
+    /// one gap, which keeps the old single-line rhythm for ordinary lines.
+    /// </summary>
+    private static LyricLayout GetLyricLayout(Graphics g, Track track, Font measureFont)
+    {
+        string lyrics = track.Lyrics ?? string.Empty;
+
+        lock (LayoutGate)
+        {
+            if (_layoutCache != null && _layoutCacheKey == lyrics) return _layoutCache;
+        }
+
+        var lines = LrcParser.Parse(lyrics, out _)
+            .Where(l => !string.IsNullOrWhiteSpace(l.Text))
+            .Select(l => l.Text)
+            .ToList();
+
+        var layout = new LyricLayout();
+        float top = 0;
+
+        foreach (var line in lines)
+        {
+            var rows = WrapToRows(g, line, measureFont, LyricsWidth).ToArray();
+            float slot = rows.Length * LyricsRowHeight + LyricsLineGap;
+
+            layout.Lines.Add(line);
+            layout.Rows.Add(rows);
+            layout.Top.Add(top);
+            layout.Slot.Add(slot);
+            top += slot;
+        }
+
+        lock (LayoutGate)
+        {
+            _layoutCache = layout;
+            _layoutCacheKey = lyrics;
+        }
+
+        return layout;
+    }
+
+    private static List<string> WrapToRows(Graphics g, string text, Font font, float maxWidth)
+    {
+        var rows = new List<string>();
+        var current = new StringBuilder();
+
+        foreach (char ch in text)
+        {
+            current.Append(ch);
+            if (current.Length == 1 || g.MeasureString(current.ToString(), font).Width <= maxWidth) continue;
+
+            string candidate = current.ToString();
+            int breakAt = candidate.LastIndexOf(' ');
+
+            if (breakAt > 0)
+            {
+                rows.Add(candidate[..breakAt].TrimEnd());
+                current.Clear();
+                current.Append(candidate[(breakAt + 1)..].TrimStart());
+            }
+            else
+            {
+                current.Length--;
+                rows.Add(current.ToString().TrimEnd());
+                current.Clear();
+                current.Append(ch);
+            }
+        }
+
+        if (current.Length > 0) rows.Add(current.ToString().TrimEnd());
+        if (rows.Count == 0) rows.Add(text);
+        return rows;
+    }
+
     private static void DrawLyrics(Graphics g, Track track, int activeLine, double anchor)
     {
-        var lines = LrcParser.Parse(track.Lyrics, out _).Where(l => !string.IsNullOrWhiteSpace(l.Text)).ToList();
-        if (lines.Count == 0) return;
-
-        const float centerY = 540f;
-        const float spacing = 100f;
-        const float left = 880f;
-        const float width = 900f;
-
         using var activeFont = new Font("Microsoft YaHei UI", 54, FontStyle.Bold, GraphicsUnit.Pixel);
         using var normalFont = new Font("Microsoft YaHei UI", 42, FontStyle.Regular, GraphicsUnit.Pixel);
-        using var activeBrush = new SolidBrush(Color.FromArgb(255, 255, 255, 255));
-        using var normalBrush = new SolidBrush(Color.FromArgb(115, 255, 255, 255));
-        using var farBrush = new SolidBrush(Color.FromArgb(62, 255, 255, 255));
-        using var format = new StringFormat(StringFormatFlags.NoWrap)
+
+        var layout = GetLyricLayout(g, track, activeFont);
+        int count = layout.Lines.Count;
+        if (count == 0) return;
+
+        using var rowFormat = new StringFormat(StringFormatFlags.NoWrap | StringFormatFlags.NoClip)
         {
             Alignment = StringAlignment.Center,
-            Trimming = StringTrimming.EllipsisCharacter,
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.None,
         };
 
         int centerIndex = (int)Math.Round(anchor);
+        int from = Math.Clamp((int)Math.Floor(anchor), 0, count - 1);
+        int to = Math.Clamp(from + 1, 0, count - 1);
+        float fraction = (float)Math.Clamp(anchor - from, 0, 1);
 
-        for (int i = centerIndex - 4; i <= centerIndex + 4; i++)
+        float ScrollFor(int index) => LyricsCenterY - (layout.Top[index] + layout.Slot[index] / 2f);
+        float scrollFrom = ScrollFor(from);
+        float scroll = scrollFrom + (ScrollFor(to) - scrollFrom) * fraction;
+
+        // Keep the column inside a fixed top/bottom margin instead of letting the
+        // wrapped blocks run wall to wall; lines fade out as they near the edge.
+        var clip = new RectangleF(LyricsLeft - 40f, LyricsBandTop, LyricsWidth + 80f, LyricsBandBottom - LyricsBandTop);
+        var state = g.Save();
+        g.SetClip(clip, CombineMode.Intersect);
+
+        try
         {
-            if (i < 0 || i >= lines.Count) continue;
+            for (int i = centerIndex - 4; i <= centerIndex + 4; i++)
+            {
+                if (i < 0 || i >= count) continue;
 
-            bool active = i == activeLine;
-            int distance = Math.Abs(i - centerIndex);
-            var font = active ? activeFont : normalFont;
-            var brush = active ? activeBrush : distance <= 1 ? normalBrush : farBrush;
-            float y = centerY + (float)((i - anchor) * spacing) - (active ? 32f : 26f);
+                bool active = i == activeLine;
+                int distance = Math.Abs(i - centerIndex);
+                var font = active ? activeFont : normalFont;
+                var rows = layout.Rows[i];
+                float blockTop = layout.Top[i] + scroll + (layout.Slot[i] - rows.Length * LyricsRowHeight) / 2f;
+                float blockBottom = blockTop + rows.Length * LyricsRowHeight;
 
-            g.DrawString(lines[i].Text, font, brush, new RectangleF(left, y, width, spacing), format);
+                // Draw only blocks that fit inside the safe band, fading them as they
+                // approach its edges (no glyphs are cut by a hard clip).
+                float clearance = Math.Min(blockTop - LyricsBandTop, LyricsBandBottom - blockBottom);
+                if (clearance <= 0) continue;
+
+                float fade = Math.Clamp(clearance / LyricsFadeHeight, 0f, 1f);
+                int alpha = active ? 255 : distance <= 1 ? 115 : 62;
+                alpha = (int)(alpha * fade);
+                if (alpha <= 3) continue;
+
+                using var brush = new SolidBrush(Color.FromArgb(alpha, 255, 255, 255));
+                for (int r = 0; r < rows.Length; r++)
+                {
+                    var rect = new RectangleF(LyricsLeft, blockTop + r * LyricsRowHeight, LyricsWidth, LyricsRowHeight);
+                    g.DrawString(rows[r], font, brush, rect, rowFormat);
+                }
+            }
+        }
+        finally
+        {
+            g.Restore(state);
         }
     }
     private static void DrawCoverFill(Graphics g, Image cover, Rectangle target)
