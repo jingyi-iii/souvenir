@@ -30,7 +30,6 @@ public sealed partial class MainWindow : Window
     private enum PanelTab
     {
         Playlist,
-        Clip,
         Peq,
     }
     private static readonly SolidColorBrush ActiveLyricBrush = new(Colors.White);
@@ -39,7 +38,8 @@ public sealed partial class MainWindow : Window
 
     private readonly AudioEngine _engine = new();
     private PeqSettings _peq = PeqSettings.CreateDefault();
-    private readonly List<Button> _peqBandButtons = new();
+    private readonly List<Button> _peqTypeButtons = new();
+    private bool _studioOpen;
     private int _peqBand;
     private bool _peqSyncing;
     private DispatcherTimer? _peqSaveTimer;
@@ -75,7 +75,6 @@ public sealed partial class MainWindow : Window
     private Track? _indicatorTrack;
     private readonly List<Button> _peqPresetButtons = new();
     private readonly List<Microsoft.UI.Xaml.Shapes.Ellipse> _peqMarkers = new();
-    private bool _peqAdvanced;
     private bool _peqDragging;
     private int _stateTickCounter;
     private DispatcherTimer? _toastTimer;
@@ -252,6 +251,17 @@ public sealed partial class MainWindow : Window
             LyricsPanel.MaxWidth = Math.Max(220, Math.Min(620, width - padH * 2 - cover - gap - 24));
 
             PlaylistPanel.Width = width < 760 ? width : Math.Clamp(width * 0.42, 320, 380);
+
+            StudioLayer.Padding = new Thickness(padH, 4, padH, 8);
+            if (_studioOpen)
+            {
+                double controlsHeight = StudioControls.ActualHeight > 20 ? StudioControls.ActualHeight : 112;
+                double studioAvailHeight = height - 46 - transportHeight - controlsHeight - 32;
+                double studioWidth = Math.Min(width - padH * 2, Math.Max(240, studioAvailHeight) * 16.0 / 9.0);
+                studioWidth = Math.Max(300, studioWidth);
+                StudioPreviewBorder.Width = studioWidth;
+                StudioPreviewBorder.Height = studioWidth * 9.0 / 16.0;
+            }
         }
         finally
         {
@@ -316,6 +326,8 @@ public sealed partial class MainWindow : Window
         PlaylistButton.IsEnabled = enabled;
         PlaylistButton.Opacity = enabled ? 1 : 0.35;
 
+        StudioButton.IsEnabled = enabled;
+        StudioButton.Opacity = enabled ? 1 : 0.35;
     }
 
     // -------------------------------------------------------------- open media
@@ -491,7 +503,7 @@ public sealed partial class MainWindow : Window
             if (version != _loadVersion) return;
 
             _failedStreak = 0;
-            if (_panelTab == PanelTab.Clip && _playlistOpen)
+            if (_studioOpen)
             {
                 RefreshClipTab(resetRange: true);
             }
@@ -787,7 +799,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateSeekClipMark()
     {
-        if (_panelTab != PanelTab.Clip || !_playlistOpen || _current == null)
+        if (!_studioOpen || _current == null)
         {
             SeekClipMark.Visibility = Visibility.Collapsed;
             return;
@@ -848,6 +860,8 @@ public sealed partial class MainWindow : Window
 
     private void TogglePlaylist()
     {
+        if (_studioOpen) ExitStudio();
+
         if (_playlistOpen) ClosePlaylist();
         else OpenPlaylist();
     }
@@ -976,8 +990,6 @@ public sealed partial class MainWindow : Window
 
     private void PlaylistTabButton_Click(object sender, RoutedEventArgs e) => SetPanelTab(PanelTab.Playlist);
 
-    private void ClipTabButton_Click(object sender, RoutedEventArgs e) => SetPanelTab(PanelTab.Clip);
-
     private void PeqTabButton_Click(object sender, RoutedEventArgs e) => SetPanelTab(PanelTab.Peq);
 
     private void SetPanelTab(PanelTab tab)
@@ -985,25 +997,17 @@ public sealed partial class MainWindow : Window
         _panelTab = tab;
 
         PlaylistView.Visibility = tab == PanelTab.Playlist ? Visibility.Visible : Visibility.Collapsed;
-        ClipView.Visibility = tab == PanelTab.Clip ? Visibility.Visible : Visibility.Collapsed;
         PeqView.Visibility = tab == PanelTab.Peq ? Visibility.Visible : Visibility.Collapsed;
 
         StylePanelTab(PlaylistTabButton, PlaylistTabLabel, tab == PanelTab.Playlist);
-        StylePanelTab(ClipTabButton, ClipTabLabel, tab == PanelTab.Clip);
         StylePanelTab(PeqTabButton, PeqTabLabel, tab == PanelTab.Peq);
 
-        if (tab == PanelTab.Clip)
+        if (tab == PanelTab.Peq)
         {
-            RefreshClipTab();
-        }
-        else if (tab == PanelTab.Peq)
-        {
-            StopClipPreview(false);
             SyncPeqUi();
         }
         else
         {
-            StopClipPreview(false);
             RefreshPlaylist();
         }
     }
@@ -1126,7 +1130,7 @@ public sealed partial class MainWindow : Window
 
     private async Task RenderClipThumbnailAsync()
     {
-        if (_current == null || _panelTab != PanelTab.Clip || !_playlistOpen) return;
+        if (_current == null || !_studioOpen) return;
 
         int version = ++_clipPreviewVersion;
         var track = _current;
@@ -1208,6 +1212,7 @@ public sealed partial class MainWindow : Window
 
         GenerateClipButton.IsEnabled = false;
         PreviewClipButton.IsEnabled = false;
+        ClipSummary.Visibility = Visibility.Collapsed;
         ClipStatus.Visibility = Visibility.Visible;
         ClipStatus.Text = "正在制作…";
 
@@ -1216,6 +1221,7 @@ public sealed partial class MainWindow : Window
             string path = await ClipExporter.RenderAsync(
                 track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq);
             ClipStatus.Visibility = Visibility.Collapsed;
+            ClipSummary.Visibility = Visibility.Visible;
             ShowToast("已保存 · " + Path.GetFileName(path), path);
         }
         catch (Exception ex)
@@ -1228,6 +1234,41 @@ public sealed partial class MainWindow : Window
             PreviewClipButton.IsEnabled = true;
         }
     }
+    // ------------------------------------------------------------------ studio
+
+    private void StudioButton_Click(object sender, RoutedEventArgs e) => EnterStudio();
+
+    private void ExitStudioButton_Click(object sender, RoutedEventArgs e) => ExitStudio();
+
+    private void EnterStudio()
+    {
+        if (_current == null || _studioOpen) return;
+
+        if (_playlistOpen) ClosePlaylist();
+
+        _studioOpen = true;
+        ContentGrid.Visibility = Visibility.Collapsed;
+        StudioLayer.Visibility = Visibility.Visible;
+        ApplyLayout();
+
+        _clipTrack = null;
+        RefreshClipTab(resetRange: true);
+        DispatcherQueue.TryEnqueue(() => ApplyLayout());
+    }
+
+    private void ExitStudio()
+    {
+        if (!_studioOpen) return;
+
+        StopClipPreview(true);
+        _studioOpen = false;
+        _clipTrack = null;
+        StudioLayer.Visibility = Visibility.Collapsed;
+        ContentGrid.Visibility = Visibility.Visible;
+        UpdateSeekClipMark();
+        ApplyLayout();
+    }
+
     // --------------------------------------------------------------- equalizer
 
     private void BuildPeqUi()
@@ -1258,6 +1299,34 @@ public sealed partial class MainWindow : Window
             PeqPresetBar.Children.Add(presetButton);
         }
 
+        var typeNames = new[] { "峰值", "低架", "高架" };
+        var types = new[] { PeqFilterType.Peak, PeqFilterType.LowShelf, PeqFilterType.HighShelf };
+        for (int t = 0; t < types.Length; t++)
+        {
+            var type = types[t];
+            var typeLabel = new TextBlock
+            {
+                Text = typeNames[t],
+                FontSize = 11.5,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+
+            var typeButton = new Button
+            {
+                Width = 64,
+                Height = 28,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(14),
+                Style = (Style)Application.Current.Resources["GhostButtonStyle"],
+                Content = typeLabel,
+            };
+            AutomationProperties.SetName(typeButton, $"滤波器类型：{typeNames[t]}");
+            typeButton.Click += (_, _) => SelectPeqType(type);
+
+            _peqTypeButtons.Add(typeButton);
+            PeqTypeBar.Children.Add(typeButton);
+        }
+
         for (int i = 0; i < _peq.Bands.Count; i++)
         {
             var marker = new Microsoft.UI.Xaml.Shapes.Ellipse
@@ -1271,32 +1340,6 @@ public sealed partial class MainWindow : Window
             PeqCanvas.Children.Add(marker);
         }
 
-        for (int i = 0; i < _peq.Bands.Count; i++)
-        {
-            int index = i;
-            var label = new TextBlock
-            {
-                Text = (i + 1).ToString(),
-                FontSize = 12,
-                HorizontalAlignment = HorizontalAlignment.Center,
-            };
-
-            var button = new Button
-            {
-                Width = 44,
-                Height = 30,
-                Padding = new Thickness(0),
-                CornerRadius = new CornerRadius(15),
-                Style = (Style)Application.Current.Resources["GhostButtonStyle"],
-                Content = label,
-            };
-            AutomationProperties.SetName(button, $"频段 {i + 1}");
-            button.Click += (_, _) => SelectPeqBand(index);
-
-            _peqBandButtons.Add(button);
-            PeqBandChips.Children.Add(button);
-        }
-
         _peqBand = 0;
         SyncPeqUi();
     }
@@ -1307,19 +1350,24 @@ public sealed partial class MainWindow : Window
         SyncPeqUi();
     }
 
+    private void SelectPeqType(PeqFilterType type)
+    {
+        if (_peq.Bands.Count == 0) return;
+
+        var band = _peq.Bands[_peqBand];
+        if (band.Type == type) return;
+
+        band.Type = type;
+        SyncPeqUi();
+        CommitPeqChange();
+    }
+
     private void ApplyPeqPreset(PeqPresets.Preset preset)
     {
         _peq.Enabled = true;
         _peq.Bands = preset.CreateBands().ToList();
         SyncPeqUi();
         CommitPeqChange();
-    }
-
-    private void PeqAdvancedToggle_Click(object sender, RoutedEventArgs e)
-    {
-        _peqAdvanced = !_peqAdvanced;
-        PeqAdvancedPanel.Visibility = _peqAdvanced ? Visibility.Visible : Visibility.Collapsed;
-        PeqAdvancedLabel.Text = _peqAdvanced ? "收起高级" : "高级调节";
     }
 
     private void UpdatePeqPresetHighlight()
@@ -1336,19 +1384,59 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void UpdatePeqTypeHighlight()
+    {
+        if (_peq.Bands.Count == 0) return;
+
+        var current = _peq.Bands[_peqBand].Type;
+        for (int i = 0; i < _peqTypeButtons.Count; i++)
+        {
+            bool active = i switch
+            {
+                0 => current == PeqFilterType.Peak,
+                1 => current == PeqFilterType.LowShelf,
+                _ => current == PeqFilterType.HighShelf,
+            };
+
+            _peqTypeButtons[i].Background = new SolidColorBrush(active ? Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
+            if (_peqTypeButtons[i].Content is TextBlock text)
+            {
+                text.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+            }
+        }
+    }
+
+    private void UpdatePeqBandInfo()
+    {
+        if (_peq.Bands.Count == 0) return;
+
+        var band = _peq.Bands[_peqBand];
+        string type = band.Type switch
+        {
+            PeqFilterType.LowShelf => "低架",
+            PeqFilterType.HighShelf => "高架",
+            _ => "峰值",
+        };
+        string gain = $"{(band.GainDb >= 0 ? "+" : "")}{band.GainDb:0.0} dB";
+        PeqBandInfo.Text = $"频段 {_peqBand + 1} · {type} · {FormatPeqFrequency(band.Frequency)} · {gain} · Q {band.Q:0.0}";
+    }
+
     private void PeqCurve_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         if (_peq.Bands.Count == 0) return;
 
         var point = e.GetCurrentPoint(PeqCanvas).Position;
 
-        // pick the band whose frequency handle sits closest horizontally
+        // the handle closest to the pointer (in curve space) becomes the selected band
         int nearest = 0;
         double best = double.MaxValue;
         for (int i = 0; i < _peq.Bands.Count; i++)
         {
             double x = FrequencyToSlider(_peq.Bands[i].Frequency) / 1000.0 * 300.0;
-            double distance = Math.Abs(x - point.X);
+            double y = 55 - Math.Clamp(_peq.Bands[i].GainDb, -15, 15) / 15.0 * 37;
+            double dx = x - point.X;
+            double dy = y - point.Y;
+            double distance = Math.Sqrt(dx * dx + dy * dy);
             if (distance < best)
             {
                 best = distance;
@@ -1360,7 +1448,7 @@ public sealed partial class MainWindow : Window
         _peqDragging = true;
         PeqCurveArea.CapturePointer(e.Pointer);
         SyncPeqUi();
-        ApplyPeqCurveDrag(point.Y);
+        ApplyPeqCurveDrag(point);
         e.Handled = true;
     }
 
@@ -1368,8 +1456,7 @@ public sealed partial class MainWindow : Window
     {
         if (!_peqDragging) return;
 
-        var point = e.GetCurrentPoint(PeqCanvas).Position;
-        ApplyPeqCurveDrag(point.Y);
+        ApplyPeqCurveDrag(e.GetCurrentPoint(PeqCanvas).Position);
         e.Handled = true;
     }
 
@@ -1382,16 +1469,37 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void ApplyPeqCurveDrag(double y)
+    private void PeqCurve_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
-        double db = (55 - y) / 37.0 * 15.0;
-        db = Math.Clamp(Math.Round(db * 2) / 2, -12, 12);
+        if (_peq.Bands.Count == 0) return;
+
+        int delta = e.GetCurrentPoint(PeqCanvas).Properties.MouseWheelDelta;
+        if (delta == 0) return;
 
         var band = _peq.Bands[_peqBand];
-        if (Math.Abs(band.GainDb - db) < 0.01) return;
+        double factor = delta > 0 ? 1.12 : 1 / 1.12;
+        band.Q = Math.Round(Math.Clamp(band.Q * factor, PeqSettings.MinQ, PeqSettings.MaxQ), 2);
+
+        SyncPeqUi();
+        CommitPeqChange();
+        e.Handled = true;
+    }
+
+    private void ApplyPeqCurveDrag(Point point)
+    {
+        if (_peq.Bands.Count == 0) return;
+
+        var band = _peq.Bands[_peqBand];
+
+        double db = Math.Clamp(Math.Round((55 - point.Y) / 37.0 * 15.0 * 2) / 2, -12, 12);
+        double frequency = Math.Round(SliderToFrequency(Math.Clamp(point.X / 300.0 * 1000.0, 0, 1000)));
+
+        if (Math.Abs(band.GainDb - db) < 0.01 && Math.Abs(band.Frequency - frequency) < 0.5) return;
 
         band.GainDb = db;
+        band.Frequency = frequency;
         _peq.Enabled = true;
+
         SyncPeqUi();
         CommitPeqChange();
     }
@@ -1406,37 +1514,9 @@ public sealed partial class MainWindow : Window
         try
         {
             PeqEnableSwitch.IsOn = _peq.Enabled;
-
-            for (int i = 0; i < _peqBandButtons.Count; i++)
-            {
-                bool selected = i == _peqBand;
-                _peqBandButtons[i].Background = new SolidColorBrush(selected ? Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
-                if (_peqBandButtons[i].Content is TextBlock text)
-                {
-                    text.Foreground = new SolidColorBrush(selected ? Colors.White : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
-                }
-            }
-
-            var band = _peq.Bands[_peqBand];
-            PeqBandTitle.Text = $"频段 {_peqBand + 1}";
-            PeqTypeCombo.SelectedIndex = band.Type switch
-            {
-                PeqFilterType.LowShelf => 1,
-                PeqFilterType.HighShelf => 2,
-                _ => 0,
-            };
-
-            PeqFrequencySlider.Value = FrequencyToSlider(band.Frequency);
-            PeqGainSlider.Value = band.GainDb;
-            PeqQSlider.Value = band.Q;
-
-            PeqTypeCombo.IsEnabled = _peq.Enabled;
-            PeqFrequencySlider.IsEnabled = _peq.Enabled;
-            PeqGainSlider.IsEnabled = _peq.Enabled;
-            PeqQSlider.IsEnabled = _peq.Enabled;
-
-            UpdatePeqValueLabels();
             UpdatePeqPresetHighlight();
+            UpdatePeqTypeHighlight();
+            UpdatePeqBandInfo();
         }
         finally
         {
@@ -1444,16 +1524,6 @@ public sealed partial class MainWindow : Window
         }
 
         UpdatePeqCurve();
-    }
-
-    private void UpdatePeqValueLabels()
-    {
-        if (_peq.Bands.Count == 0) return;
-
-        var band = _peq.Bands[_peqBand];
-        PeqFrequencyText.Text = FormatPeqFrequency(band.Frequency);
-        PeqGainText.Text = $"{(band.GainDb >= 0 ? "+" : "")}{band.GainDb:0.0} dB";
-        PeqQText.Text = band.Q.ToString("0.0");
     }
 
     private static string FormatPeqFrequency(double frequency) =>
@@ -1470,55 +1540,11 @@ public sealed partial class MainWindow : Window
             Math.Log(PeqSettings.MaxFrequency / PeqSettings.MinFrequency),
             0, 1000);
 
-    private void PeqSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
-    {
-        if (_peqSyncing) return;
-
-        var band = _peq.Bands[_peqBand];
-
-        if (ReferenceEquals(sender, PeqFrequencySlider))
-        {
-            band.Frequency = Math.Round(SliderToFrequency(PeqFrequencySlider.Value), 1);
-        }
-        else if (ReferenceEquals(sender, PeqGainSlider))
-        {
-            band.GainDb = Math.Round(PeqGainSlider.Value, 1);
-        }
-        else if (ReferenceEquals(sender, PeqQSlider))
-        {
-            band.Q = Math.Round(PeqQSlider.Value, 2);
-        }
-
-        UpdatePeqValueLabels();
-        CommitPeqChange();
-    }
-
-    private void PeqTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_peqSyncing) return;
-
-        var band = _peq.Bands[_peqBand];
-        band.Type = PeqTypeCombo.SelectedIndex switch
-        {
-            1 => PeqFilterType.LowShelf,
-            2 => PeqFilterType.HighShelf,
-            _ => PeqFilterType.Peak,
-        };
-
-        CommitPeqChange();
-    }
-
     private void PeqEnableSwitch_Toggled(object sender, RoutedEventArgs e)
     {
         if (_peqSyncing) return;
 
         _peq.Enabled = PeqEnableSwitch.IsOn;
-
-        PeqTypeCombo.IsEnabled = _peq.Enabled;
-        PeqFrequencySlider.IsEnabled = _peq.Enabled;
-        PeqGainSlider.IsEnabled = _peq.Enabled;
-        PeqQSlider.IsEnabled = _peq.Enabled;
-
         CommitPeqChange();
     }
 
@@ -1532,8 +1558,10 @@ public sealed partial class MainWindow : Window
     private void CommitPeqChange()
     {
         _engine.ApplyPeq(_peq);
-        UpdatePeqCurve();
         UpdatePeqPresetHighlight();
+        UpdatePeqTypeHighlight();
+        UpdatePeqBandInfo();
+        UpdatePeqCurve();
         SavePeqSoon();
     }
 
@@ -1592,6 +1620,7 @@ public sealed partial class MainWindow : Window
             Canvas.SetTop(marker, y - size / 2);
         }
     }
+
     private void SaveState()
     {
         if (string.IsNullOrEmpty(_lastFolder)) return;
@@ -1717,6 +1746,14 @@ public sealed partial class MainWindow : Window
             case VirtualKey.L when control:
                 e.Handled = true;
                 TogglePlaylist();
+                break;
+            case VirtualKey.S when control:
+                e.Handled = true;
+                EnterStudio();
+                break;
+            case VirtualKey.Escape when _studioOpen:
+                e.Handled = true;
+                ExitStudio();
                 break;
             case VirtualKey.Escape when _playlistOpen:
                 e.Handled = true;

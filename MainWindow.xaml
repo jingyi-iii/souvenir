@@ -55,6 +55,18 @@
                         Orientation="Horizontal"
                         Spacing="4">
                         <Button
+                            x:Name="StudioButton"
+                            Width="32"
+                            Height="28"
+                            Padding="0"
+                            AutomationProperties.Name="留住这一刻"
+                            Click="StudioButton_Click"
+                            CornerRadius="14"
+                            Style="{StaticResource GhostButtonStyle}"
+                            ToolTipService.ToolTip="留住这一刻 (Ctrl+S)">
+                            <FontIcon FontSize="13" Foreground="#B3FFFFFF" Glyph="&#xE714;" />
+                        </Button>
+                        <Button
                             x:Name="PlaylistButton"
                             Width="32"
                             Height="28"
@@ -268,16 +280,7 @@
                             Style="{StaticResource GhostButtonStyle}">
                             <TextBlock x:Name="PlaylistTabLabel" HorizontalAlignment="Center" FontSize="12" Foreground="#FFFFFFFF" Text="播放列表" />
                         </Button>
-                        <Button
-                            x:Name="ClipTabButton"
-                            Width="58"
-                            Height="30"
-                            Padding="12,0"
-                            Click="ClipTabButton_Click"
-                            CornerRadius="15"
-                            Style="{StaticResource GhostButtonStyle}">
-                            <TextBlock x:Name="ClipTabLabel" HorizontalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="片段" />
-                        </Button>
+
                         <Button
                             x:Name="PeqTabButton"
                             Width="70"
@@ -412,129 +415,6 @@
                         Visibility="Collapsed" />
                 </Grid>
 
-                <!--  Clip tab  -->
-                <ScrollViewer
-                    x:Name="ClipView"
-                    Grid.Row="1"
-                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                    ScrollViewer.VerticalScrollBarVisibility="Hidden"
-                    Visibility="Collapsed">
-                    <StackPanel Padding="18,0,18,18" Spacing="12">
-                        <TextBlock
-                            x:Name="ClipTrackLabel"
-                            Margin="0,4,0,0"
-                            FontSize="13"
-                            Foreground="#E6FFFFFF"
-                            Text=""
-                            TextWrapping="Wrap" />
-
-                        <Border
-                            Height="174"
-                            Background="#121216"
-                            BorderBrush="#1FFFFFFF"
-                            BorderThickness="1"
-                            CornerRadius="10">
-                            <Grid>
-                                <Image x:Name="ClipPreviewImage" Stretch="UniformToFill" />
-                                <TextBlock
-                                    x:Name="ClipPreviewHint"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    FontSize="11"
-                                    Foreground="#59FFFFFF"
-                                    Text="正在准备预览…" />
-                            </Grid>
-                        </Border>
-
-                        <Grid ColumnSpacing="10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="开始" />
-                            <Slider
-                                x:Name="ClipStartSlider"
-                                Grid.Column="1"
-                                Margin="0,-6,0,-6"
-                                StepFrequency="1"
-                                ValueChanged="ClipSlider_ValueChanged" />
-                            <TextBlock
-                                x:Name="ClipStartText"
-                                Grid.Column="2"
-                                Width="46"
-                                VerticalAlignment="Center"
-                                FontSize="11.5"
-                                Foreground="#E6FFFFFF"
-                                Text="00:00"
-                                TextAlignment="Right" />
-                        </Grid>
-
-                        <Grid ColumnSpacing="10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="结束" />
-                            <Slider
-                                x:Name="ClipEndSlider"
-                                Grid.Column="1"
-                                Margin="0,-6,0,-6"
-                                StepFrequency="1"
-                                ValueChanged="ClipSlider_ValueChanged" />
-                            <TextBlock
-                                x:Name="ClipEndText"
-                                Grid.Column="2"
-                                Width="46"
-                                VerticalAlignment="Center"
-                                FontSize="11.5"
-                                Foreground="#E6FFFFFF"
-                                Text="00:00"
-                                TextAlignment="Right" />
-                        </Grid>
-
-                        <TextBlock
-                            x:Name="ClipSummary"
-                            FontSize="11.5"
-                            Foreground="#8CFFFFFF"
-                            Text="" />
-
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button
-                                x:Name="PreviewClipButton"
-                                Width="70"
-                                Height="32"
-                                Padding="0"
-                                Click="PreviewClipButton_Click"
-                                CornerRadius="16"
-                                Style="{StaticResource GhostButtonStyle}"
-                                ToolTipService.ToolTip="试听选中的这一段">
-                                <TextBlock x:Name="PreviewClipLabel" HorizontalAlignment="Center" FontSize="12" Foreground="#E6FFFFFF" Text="试听" />
-                            </Button>
-                            <Button
-                                x:Name="GenerateClipButton"
-                                Width="104"
-                                Height="32"
-                                Padding="0"
-                                Background="#FFFFFFFF"
-                                Click="GenerateClipButton_Click"
-                                CornerRadius="16"
-                                Style="{StaticResource GhostButtonStyle}">
-                                <TextBlock HorizontalAlignment="Center" FontSize="12" Foreground="#0B0B0D" Text="保存这一刻" />
-                            </Button>
-                        </StackPanel>
-
-                        <TextBlock
-                            x:Name="ClipStatus"
-                            FontSize="11"
-                            Foreground="#8CFFFFFF"
-                            Text=""
-                            TextWrapping="Wrap"
-                            Visibility="Collapsed" />
-                    </StackPanel>
-                </ScrollViewer>
-
                 <!--  Equalizer tab  -->
                 <ScrollViewer
                     x:Name="PeqView"
@@ -571,16 +451,17 @@
 
                         <Border
                             x:Name="PeqCurveArea"
-                            Height="138"
-                            AutomationProperties.Name="频响曲线"
+                            Height="156"
                             Background="#121216"
                             BorderBrush="#1FFFFFFF"
                             BorderThickness="1"
                             CornerRadius="10"
+                            AutomationProperties.Name="频响曲线"
                             PointerCaptureLost="PeqCurve_PointerReleased"
                             PointerMoved="PeqCurve_PointerMoved"
                             PointerPressed="PeqCurve_PointerPressed"
-                            PointerReleased="PeqCurve_PointerReleased">
+                            PointerReleased="PeqCurve_PointerReleased"
+                            PointerWheelChanged="PeqCurve_PointerWheelChanged">
                             <Grid>
                                 <Viewbox Margin="12,10" Stretch="Fill">
                                     <Canvas x:Name="PeqCanvas" Width="300" Height="110">
@@ -599,134 +480,28 @@
                             Orientation="Horizontal"
                             Spacing="4" />
 
-                        <Button
-                            x:Name="PeqAdvancedToggle"
-                            Width="112"
-                            Height="28"
-                            HorizontalAlignment="Center"
-                            Padding="0"
-                            AutomationProperties.Name="高级均衡器设置"
-                            Click="PeqAdvancedToggle_Click"
-                            CornerRadius="14"
-                            Style="{StaticResource GhostButtonStyle}">
-                            <TextBlock x:Name="PeqAdvancedLabel" HorizontalAlignment="Center" FontSize="11" Foreground="#8CFFFFFF" Text="高级调节" />
-                        </Button>
+                        <TextBlock
+                            x:Name="PeqBandInfo"
+                            Margin="0,2,0,0"
+                            FontSize="11.5"
+                            Foreground="#B3FFFFFF"
+                            Text=""
+                            TextAlignment="Center"
+                            TextWrapping="Wrap" />
 
                         <StackPanel
-                            x:Name="PeqAdvancedPanel"
-                            Spacing="10"
-                            Visibility="Collapsed">
-                            <StackPanel
-                                x:Name="PeqBandChips"
-                                HorizontalAlignment="Center"
-                                Orientation="Horizontal"
-                                Spacing="4" />
+                            x:Name="PeqTypeBar"
+                            HorizontalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="4" />
 
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock
-                                    x:Name="PeqBandTitle"
-                                    VerticalAlignment="Center"
-                                    FontSize="12"
-                                    Foreground="#E6FFFFFF"
-                                    Text="频段 1" />
-                                <ComboBox
-                                    x:Name="PeqTypeCombo"
-                                    Grid.Column="1"
-                                    Width="92"
-                                    FontSize="12"
-                                    AutomationProperties.Name="滤波器类型"
-                                    SelectionChanged="PeqTypeCombo_SelectionChanged">
-                                    <ComboBoxItem Content="峰值" />
-                                    <ComboBoxItem Content="低架" />
-                                    <ComboBoxItem Content="高架" />
-                                </ComboBox>
-                            </Grid>
-
-                            <Grid ColumnSpacing="10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="频率" />
-                                <Slider
-                                    x:Name="PeqFrequencySlider"
-                                    Grid.Column="1"
-                                    Margin="0,-6,0,-6"
-                                    Maximum="1000"
-                                    Minimum="0"
-                                    StepFrequency="1"
-                                    AutomationProperties.Name="中心频率"
-                                    ValueChanged="PeqSlider_ValueChanged" />
-                                <TextBlock
-                                    x:Name="PeqFrequencyText"
-                                    Grid.Column="2"
-                                    Width="62"
-                                    VerticalAlignment="Center"
-                                    FontSize="11.5"
-                                    Foreground="#E6FFFFFF"
-                                    Text="1000 Hz"
-                                    TextAlignment="Right" />
-                            </Grid>
-
-                            <Grid ColumnSpacing="10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="增益" />
-                                <Slider
-                                    x:Name="PeqGainSlider"
-                                    Grid.Column="1"
-                                    Margin="0,-6,0,-6"
-                                    Maximum="12"
-                                    Minimum="-12"
-                                    StepFrequency="0.5"
-                                    AutomationProperties.Name="增益"
-                                    ValueChanged="PeqSlider_ValueChanged" />
-                                <TextBlock
-                                    x:Name="PeqGainText"
-                                    Grid.Column="2"
-                                    Width="62"
-                                    VerticalAlignment="Center"
-                                    FontSize="11.5"
-                                    Foreground="#E6FFFFFF"
-                                    Text="0.0 dB"
-                                    TextAlignment="Right" />
-                            </Grid>
-
-                            <Grid ColumnSpacing="10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#8CFFFFFF" Text="Q 值" />
-                                <Slider
-                                    x:Name="PeqQSlider"
-                                    Grid.Column="1"
-                                    Margin="0,-6,0,-6"
-                                    Maximum="6"
-                                    Minimum="0.3"
-                                    StepFrequency="0.1"
-                                    AutomationProperties.Name="Q 值"
-                                    ValueChanged="PeqSlider_ValueChanged" />
-                                <TextBlock
-                                    x:Name="PeqQText"
-                                    Grid.Column="2"
-                                    Width="62"
-                                    VerticalAlignment="Center"
-                                    FontSize="11.5"
-                                    Foreground="#E6FFFFFF"
-                                    Text="1.0"
-                                    TextAlignment="Right" />
-                            </Grid>
-
+                        <Grid>
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="10.5"
+                                Foreground="#66FFFFFF"
+                                Text="拖动圆点调频率、增益 · 滚轮调 Q"
+                                TextWrapping="Wrap" />
                             <Button
                                 x:Name="PeqResetButton"
                                 Width="86"
@@ -738,10 +513,167 @@
                                 Style="{StaticResource GhostButtonStyle}">
                                 <TextBlock FontSize="11" Foreground="#D9FFFFFF" Text="重置平直" />
                             </Button>
-                        </StackPanel>
+                        </Grid>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
+
+            <!--  Studio: save this moment (full stage preview)  -->
+            <Grid
+                x:Name="StudioLayer"
+                Grid.Row="1"
+                Padding="60,4,60,8"
+                Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Border
+                    x:Name="StudioPreviewBorder"
+                    Width="600"
+                    Height="337"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Background="#0D0D11"
+                    BorderBrush="#1FFFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="12">
+                    <Grid>
+                        <Image x:Name="ClipPreviewImage" Stretch="UniformToFill" />
+                        <TextBlock
+                            x:Name="ClipPreviewHint"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Foreground="#73FFFFFF"
+                            Text="正在准备预览…" />
+                    </Grid>
+                </Border>
+
+                <StackPanel
+                    x:Name="StudioControls"
+                    Grid.Row="1"
+                    Margin="0,12,0,0"
+                    Spacing="8">
+                    <TextBlock
+                        x:Name="ClipTrackLabel"
+                        FontSize="13"
+                        Foreground="#E6FFFFFF"
+                        Text=""
+                        TextTrimming="CharacterEllipsis" />
+
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#A6FFFFFF" Text="开始" />
+                            <Slider
+                                x:Name="ClipStartSlider"
+                                Grid.Column="1"
+                                Margin="0,-6,0,-6"
+                                StepFrequency="1"
+                                ValueChanged="ClipSlider_ValueChanged" />
+                            <TextBlock
+                                x:Name="ClipStartText"
+                                Grid.Column="2"
+                                Width="44"
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="#E6FFFFFF"
+                                Text="00:00"
+                                TextAlignment="Right" />
+                        </Grid>
+
+                        <Grid Grid.Column="1" ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="#A6FFFFFF" Text="结束" />
+                            <Slider
+                                x:Name="ClipEndSlider"
+                                Grid.Column="1"
+                                Margin="0,-6,0,-6"
+                                StepFrequency="1"
+                                ValueChanged="ClipSlider_ValueChanged" />
+                            <TextBlock
+                                x:Name="ClipEndText"
+                                Grid.Column="2"
+                                Width="44"
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="#E6FFFFFF"
+                                Text="00:00"
+                                TextAlignment="Right" />
+                        </Grid>
+                    </Grid>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Grid VerticalAlignment="Center">
+                            <TextBlock x:Name="ClipSummary" FontSize="12" Foreground="#A6FFFFFF" Text="" />
+                            <TextBlock
+                                x:Name="ClipStatus"
+                                FontSize="11.5"
+                                Foreground="#B3FFFFFF"
+                                Text=""
+                                TextTrimming="CharacterEllipsis"
+                                Visibility="Collapsed" />
+                        </Grid>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button
+                                x:Name="PreviewClipButton"
+                                Width="70"
+                                Height="32"
+                                Padding="0"
+                                Click="PreviewClipButton_Click"
+                                CornerRadius="16"
+                                Style="{StaticResource GhostButtonStyle}"
+                                ToolTipService.ToolTip="试听选中的这一段">
+                                <TextBlock x:Name="PreviewClipLabel" HorizontalAlignment="Center" FontSize="12" Foreground="#E6FFFFFF" Text="试听" />
+                            </Button>
+                            <Button
+                                x:Name="GenerateClipButton"
+                                Width="104"
+                                Height="32"
+                                Padding="0"
+                                Background="#FFFFFFFF"
+                                Click="GenerateClipButton_Click"
+                                CornerRadius="16"
+                                Style="{StaticResource GhostButtonStyle}">
+                                <TextBlock HorizontalAlignment="Center" FontSize="12" Foreground="#0B0B0D" Text="保存这一刻" />
+                            </Button>
+                            <Button
+                                x:Name="ExitStudioButton"
+                                Width="70"
+                                Height="32"
+                                Padding="0"
+                                Click="ExitStudioButton_Click"
+                                CornerRadius="16"
+                                Style="{StaticResource GhostButtonStyle}"
+                                ToolTipService.ToolTip="返回播放 (Esc)">
+                                <TextBlock HorizontalAlignment="Center" FontSize="12" Foreground="#B3FFFFFF" Text="返回" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+
             <!--  Transport  -->
             <StackPanel
                 x:Name="TransportPanel"

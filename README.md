@@ -21,9 +21,9 @@ Playlist:
 - **Playback controls** — play / pause, previous, next, sequential playback, shuffle
 - **Playlist** — a slide-out list with cover thumbnails and a white now-playing marker instead of row numbers; search appears once a folder has more than 12 tracks; click a row to switch, the current track scrolls into view
 - **It remembers** — the last folder, track and playback position come back on the next launch (paused), alongside the current EQ curve
-- **Focus clip export** — pick a range in the "Clip" tab of the playlist drawer, audition it and save a 1920×1080 MP4
-- **Parametric EQ** — presets up front, a draggable response curve, and a six-band peaking / low shelf / high shelf editor under Advanced; applied to playback and clip export
-- **Seeking** — click or drag the progress bar (it thickens on hover and shows the clip range while you are on the Clip tab); the jump is applied when you release the mouse
+- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; pick a range, audition it and save a 1920×1080 MP4
+- **Parametric EQ** — presets up front, a directly draggable six-band response curve, and type chips for peaking / low shelf / high shelf; applied to playback and clip export
+- **Seeking** — click or drag the progress bar (it thickens on hover and shows the clip range while Studio is open); the jump is applied when you release the mouse
 - **Opening music** — the folder icon in the top right (or the welcome screen) opens an in-app directory browser; you can also drop a folder or file onto the window, or pass a path argument at launch
 - **Metadata** — reads embedded covers and lyrics automatically; falls back to a sidecar `.lrc` file when there are no embedded lyrics
 - **Responsive layout** — cover, font sizes, margins and button sizes are recalculated as the window resizes; minimum 600×400 DIP
@@ -44,7 +44,7 @@ Key details:
 - Window dimensions are scaled with `GetDpiForWindow / 96`, so nothing gets squashed at high DPI
 - Above 1360 DIP the side margins grow to center the content block, so it does not hug the left edge on ultrawide monitors
 - The minimum size is limited to 600×400 DIP via `OverlappedPresenter.PreferredMinimumWidth/PreferredMinimumHeight`
-- In narrow windows the title bar keeps only the two icons: playlist and music folder
+- In narrow windows the title bar keeps only the three icons: Studio, playlist and music folder
 
 ## Keyboard shortcuts
 
@@ -55,7 +55,8 @@ Key details:
 | `Ctrl + ←` / `Ctrl + →` | Previous / next track |
 | `Ctrl + O` | Open music folder |
 | `Ctrl + L` | Toggle playlist |
-| `Esc` | Close playlist |
+| `Ctrl + S` | Open Studio (save this moment) |
+| `Esc` | Leave Studio / close playlist |
 
 On wide windows the playlist is a 320–380 DIP drawer on the right; below 760 DIP wide it fills the content area. The current track carries a white indicator bar, and the list scrolls it to the top when opened.
 
@@ -67,16 +68,17 @@ Souvenir remembers that folder, the track you were on and how far into it you go
 
 ![Folder picker](shots/picker.png)
 
-## Focus clip export
+## Studio — keep this moment
 
-The playlist drawer has three tabs: `Playlist`, `Clip` and `EQ`. Switch to `Clip` to pick a range of the current song:
+The camera button in the title bar (or `Ctrl+S`) opens Studio for the current song. The regular stage gives way to a large 16:9 preview of the rendered clip, with the range controls underneath:
 
-![Clip tab](shots/clip_tab.png)
+![Studio](shots/studio.png)
 
-- A thumbnail previews the rendered frame (cover card + lyrics + highlighted line) and refreshes as soon as you change the start time
-- Two sliders set start / end; clip length is limited to 3 seconds – 5 minutes
+- The preview is the real rendered frame (cover card + lyrics + highlighted line) and refreshes as soon as you change the start time
+- Two sliders set start / end (default: from where you are to 30 seconds later); clip length is limited to 3 seconds – 5 minutes
 - `试听` plays the chosen range through the main player — the same white progress bar and play button — and stops automatically at the end. The selected span is highlighted on the progress bar
-- `保存这一刻` renders a 1920×1080 MP4; progress is shown in the panel and a toast at the bottom offers to reveal the file in its folder
+- `保存这一刻` renders a 1920×1080 MP4; progress takes over the length readout and a toast at the bottom offers to reveal the file in its folder
+- `返回` (or Esc) goes back to the player
 - The output includes the original audio for that range; lyrics advance along the LRC timeline with a 0.5 s scroll transition rendered frame by frame at 30 fps
 - Files are saved to `%USERPROFILE%\Videos\Souvenir`
 
@@ -86,13 +88,14 @@ Rendering: each frame is drawn with GDI+ into a 1920×1080 PNG, then Windows `Me
 
 ## Parametric EQ
 
-The third tab in the playlist drawer is a six-band parametric equalizer:
+The playlist drawer has two tabs — `Playlist` and `EQ`. The equalizer is this curve:
 
 ![Parametric EQ](shots/peq.png)
 
 - Four presets — `原声` (flat), `温暖` (warm), `人声` (vocal) and `明亮` (bright) — are the front door; the active preset is highlighted
-- Drag any handle on the response curve to change that band's gain directly; the selected band is drawn larger. Editing by hand turns the preset chip off and the curve becomes a custom one
-- `高级调节` reveals the six-band editor: peaking, low shelf or high shelf, frequency 20 Hz – 20 kHz, gain −12 … +12 dB, Q 0.3 – 6
+- There are no sliders: drag a handle on the curve to set that band's frequency (horizontal) and gain (vertical); the nearest handle becomes selected. Scroll over the curve to change Q
+- The line under the curve reads out the selected band: number, filter type, frequency, gain and Q
+- Three chips switch the selected band between peaking, low shelf and high shelf
 - Changes take effect immediately during playback; the `启用` switch bypasses the whole EQ
 - Settings save automatically to `%LOCALAPPDATA%\Souvenir\peq.json` and are restored on the next launch
 - Clip export renders the same EQ into the video's audio track
