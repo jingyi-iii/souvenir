@@ -400,3 +400,91 @@ public static class PeqRenderer
         WaveFileWriter.CreateWaveFile16(outputWav, limited);
     }
 }
+
+/// <summary>Friendly starting points for the equalizer, offered before the six-band editor.</summary>
+public static class PeqPresets
+{
+    public sealed class Preset
+    {
+        public Preset(string key, string name, Func<List<PeqBand>> createBands)
+        {
+            Key = key;
+            Name = name;
+            CreateBands = createBands;
+        }
+
+        public string Key { get; }
+        public string Name { get; }
+        public Func<List<PeqBand>> CreateBands { get; }
+    }
+
+    private static List<PeqBand> FlatBands() => PeqSettings.CreateDefaultBands();
+
+    private static List<PeqBand> WarmBands() => new List<PeqBand>
+    {
+        new PeqBand { Type = PeqFilterType.LowShelf, Frequency = 120, GainDb = 4.0, Q = 0.7 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 400, GainDb = 1.5, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 800, GainDb = 0, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 3000, GainDb = -1.0, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 6000, GainDb = 0, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.HighShelf, Frequency = 12000, GainDb = -2.0, Q = 0.7 },
+    };
+
+    private static List<PeqBand> VocalBands() => new List<PeqBand>
+    {
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 250, GainDb = -2.0, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 500, GainDb = 0, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 800, GainDb = 1.0, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 1800, GainDb = 2.5, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 3200, GainDb = 2.0, Q = 1.2 },
+        new PeqBand { Type = PeqFilterType.HighShelf, Frequency = 12000, GainDb = -1.0, Q = 0.7 },
+    };
+
+    private static List<PeqBand> BrightBands() => new List<PeqBand>
+    {
+        new PeqBand { Type = PeqFilterType.LowShelf, Frequency = 80, GainDb = 0, Q = 0.7 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 250, GainDb = -1.0, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 800, GainDb = 0.5, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.Peak, Frequency = 2500, GainDb = 1.5, Q = 1.0 },
+        new PeqBand { Type = PeqFilterType.HighShelf, Frequency = 6000, GainDb = 2.5, Q = 0.7 },
+        new PeqBand { Type = PeqFilterType.HighShelf, Frequency = 12000, GainDb = 2.0, Q = 0.7 },
+    };
+
+    public static IReadOnlyList<Preset> All { get; } = new[]
+    {
+        new Preset("Flat", "原声", FlatBands),
+        new Preset("Warm", "温暖", WarmBands),
+        new Preset("Vocal", "人声", VocalBands),
+        new Preset("Bright", "明亮", BrightBands),
+    };
+
+    /// <summary>Returns the preset whose bands exactly match the current settings, or null.</summary>
+    public static Preset? Match(PeqSettings settings)
+    {
+        foreach (var preset in All)
+        {
+            var bands = preset.CreateBands();
+            if (bands.Count != settings.Bands.Count) continue;
+
+            bool same = true;
+            for (int i = 0; i < bands.Count; i++)
+            {
+                var a = bands[i];
+                var b = settings.Bands[i];
+                if (a.Type != b.Type ||
+                    Math.Abs(a.Frequency - b.Frequency) > 0.05 ||
+                    Math.Abs(a.GainDb - b.GainDb) > 0.01 ||
+                    Math.Abs(a.Q - b.Q) > 0.005 ||
+                    a.Enabled != b.Enabled)
+                {
+                    same = false;
+                    break;
+                }
+            }
+
+            if (same) return preset;
+        }
+
+        return null;
+    }
+}

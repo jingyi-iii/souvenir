@@ -1,6 +1,6 @@
 # Souvenir
 
-A minimalist music player built with **WinUI 3 / Windows App SDK**: one album cover, one column of scrolling lyrics, four buttons.
+A minimalist music player built with **WinUI 3 / Windows App SDK**: one album cover, one column of scrolling lyrics, four buttons — and it remembers where you stopped.
 
 ![Souvenir](shots/final.png)
 
@@ -19,11 +19,12 @@ Playlist:
 - **Cover as backdrop** — a low-resolution copy of the embedded cover fills the window as a soft background, with a crisp square cover in the foreground
 - **Scrolling lyrics** — parses LRC timelines, bolds and highlights the current line, and scrolls it to the middle of the view during playback
 - **Playback controls** — play / pause, previous, next, sequential playback, shuffle
-- **Playlist** — a slide-out list on the right with track number, title and artist; click to switch tracks, with the current track highlighted and scrolled into view
-- **Focus clip export** — pick a range in the "Clip" tab of the playlist drawer, preview it and render a 1920×1080 MP4
-- **Parametric EQ** — six-band PEQ (peaking, low shelf, high shelf) with a live response curve; applied to playback and clip export
-- **Seeking** — click or drag the progress bar; the jump is applied when you release the mouse
-- **Opening music** — choose a folder from the top right (built-in directory browser, the current folder can be confirmed directly), drop a folder or file onto the window, or pass a path argument at launch
+- **Playlist** — a slide-out list with cover thumbnails and a white now-playing marker instead of row numbers; search appears once a folder has more than 12 tracks; click a row to switch, the current track scrolls into view
+- **It remembers** — the last folder, track and playback position come back on the next launch (paused), alongside the current EQ curve
+- **Focus clip export** — pick a range in the "Clip" tab of the playlist drawer, audition it and save a 1920×1080 MP4
+- **Parametric EQ** — presets up front, a draggable response curve, and a six-band peaking / low shelf / high shelf editor under Advanced; applied to playback and clip export
+- **Seeking** — click or drag the progress bar (it thickens on hover and shows the clip range while you are on the Clip tab); the jump is applied when you release the mouse
+- **Opening music** — the folder icon in the top right (or the welcome screen) opens an in-app directory browser; you can also drop a folder or file onto the window, or pass a path argument at launch
 - **Metadata** — reads embedded covers and lyrics automatically; falls back to a sidecar `.lrc` file when there are no embedded lyrics
 - **Responsive layout** — cover, font sizes, margins and button sizes are recalculated as the window resizes; minimum 600×400 DIP
 
@@ -43,7 +44,7 @@ Key details:
 - Window dimensions are scaled with `GetDpiForWindow / 96`, so nothing gets squashed at high DPI
 - Above 1360 DIP the side margins grow to center the content block, so it does not hug the left edge on ultrawide monitors
 - The minimum size is limited to 600×400 DIP via `OverlappedPresenter.PreferredMinimumWidth/PreferredMinimumHeight`
-- In narrow windows the "Open folder" button collapses to an icon
+- In narrow windows the title bar keeps only the two icons: playlist and music folder
 
 ## Keyboard shortcuts
 
@@ -56,24 +57,26 @@ Key details:
 | `Ctrl + L` | Toggle playlist |
 | `Esc` | Close playlist |
 
-On wide windows the playlist is a 320–380 DIP drawer on the right; below 760 DIP wide it fills the content area. The list highlights the current track as playback advances and scrolls it to the top when opened.
+On wide windows the playlist is a 320–380 DIP drawer on the right; below 760 DIP wide it fills the content area. The current track carries a white indicator bar, and the list scrolls it to the top when opened.
 
 ## Choosing a folder
 
 The system folder dialog disables its confirm button until an item is selected, so you cannot confirm the folder you are already in. Souvenir uses an in-app directory browser instead: ↑ goes up a level, double-click enters a subfolder, and `Select this folder` is always clickable to confirm the current folder. It reopens at the folder you used last time.
 
+Souvenir remembers that folder, the track you were on and how far into it you got (`%LOCALAPPDATA%\Souvenir\state.json`), and restores them paused on the next launch. The welcome screen is just an invitation: drop music anywhere on the window, or pick a folder.
+
 ![Folder picker](shots/picker.png)
 
 ## Focus clip export
 
-Two tabs sit at the top of the playlist drawer: `Playlist` and `Clip`. Switch to `Clip` to pick a range of the current song:
+The playlist drawer has three tabs: `Playlist`, `Clip` and `EQ`. Switch to `Clip` to pick a range of the current song:
 
 ![Clip tab](shots/clip_tab.png)
 
 - A thumbnail previews the rendered frame (cover card + lyrics + highlighted line) and refreshes as soon as you change the start time
 - Two sliders set start / end; clip length is limited to 3 seconds – 5 minutes
-- `Preview` plays the chosen range from its start and stops automatically at the end
-- `Generate video` renders a 1920×1080 MP4; progress is shown in the panel and you can open the output folder when it finishes
+- `试听` plays the chosen range through the main player — the same white progress bar and play button — and stops automatically at the end. The selected span is highlighted on the progress bar
+- `保存这一刻` renders a 1920×1080 MP4; progress is shown in the panel and a toast at the bottom offers to reveal the file in its folder
 - The output includes the original audio for that range; lyrics advance along the LRC timeline with a 0.5 s scroll transition rendered frame by frame at 30 fps
 - Files are saved to `%USERPROFILE%\Videos\Souvenir`
 
@@ -87,9 +90,10 @@ The third tab in the playlist drawer is a six-band parametric equalizer:
 
 ![Parametric EQ](shots/peq.png)
 
-- Each band is a biquad filter — peaking, low shelf or high shelf — with editable frequency (20 Hz – 20 kHz), gain (−12 … +12 dB) and Q (0.3 – 6)
-- The response curve is drawn live while you drag and reflects every enabled band in the cascade
-- Changes take effect immediately during playback; the switch bypasses the whole EQ
+- Four presets — `原声` (flat), `温暖` (warm), `人声` (vocal) and `明亮` (bright) — are the front door; the active preset is highlighted
+- Drag any handle on the response curve to change that band's gain directly; the selected band is drawn larger. Editing by hand turns the preset chip off and the curve becomes a custom one
+- `高级调节` reveals the six-band editor: peaking, low shelf or high shelf, frequency 20 Hz – 20 kHz, gain −12 … +12 dB, Q 0.3 – 6
+- Changes take effect immediately during playback; the `启用` switch bypasses the whole EQ
 - Settings save automatically to `%LOCALAPPDATA%\Souvenir\peq.json` and are restored on the next launch
 - Clip export renders the same EQ into the video's audio track
 
@@ -139,8 +143,10 @@ Souvenir/
 ├─ FolderPickerDialog.cs          In-app directory browser
 ├─ DialogTheme.cs                 Shared dialog theming
 ├─ Models/Track.cs                Track model
+├─ Models/Track.Visuals.cs        UI-only track state: cover thumbnail and now-playing marker
 ├─ Services/TagReader.cs          MP3 / FLAC / M4A / WAV tag reader
 ├─ Services/LrcParser.cs          LRC parsing (multiple timestamps, offset, plain text)
+├─ Services/AppStateStore.cs      Remembers last folder, track and position
 ├─ demo/                          Three 52 s demo tracks (with cover art and embedded lyrics)
 ├─ tests/                         Tag parser tests and console probes
 ├─ tools/make_demo.py             Demo asset generator
@@ -172,8 +178,8 @@ This generates tagged MP3 / FLAC / M4A test files and checks title, artist, albu
 
 - OGG / Opus / WMA / APE tags are not parsed yet (the player can still play them, just without cover art or lyrics)
 - Synchronized lyrics are LRC-only; ID3 `SYLT` is not supported
-- No playlist management UI (the folder order is the playlist), no volume control, no repeat-one
-- The PEQ has six bands and no preset manager yet; the current curve is the only persisted setting
+- No playlist management UI (the folder order is the playlist), no volume control, no repeat-one; search only appears above 12 tracks
+- The PEQ ships with four fixed presets; a custom curve is remembered but cannot be named or saved as an extra preset
 - There is no output limiter, so a large boost near full scale can clip
 - The first scan of a large folder parses tags on a background thread; the UI shows a hint but no progress bar
 - Crossing the standard/compact threshold (760×500 DIP) makes the cover size jump once instead of animating

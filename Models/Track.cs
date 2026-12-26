@@ -1,6 +1,6 @@
 namespace Souvenir.Models;
 
-public sealed class Track
+public sealed partial class Track
 {
     public string FilePath { get; init; } = "";
 

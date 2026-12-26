@@ -72,6 +72,14 @@ public sealed partial class MainWindow : Window
     private DispatcherTimer? _clipPreviewTimer;
     private double _lyricFontSize = 20;
     private Track? _current;
+    private Track? _indicatorTrack;
+    private readonly List<Button> _peqPresetButtons = new();
+    private readonly List<Microsoft.UI.Xaml.Shapes.Ellipse> _peqMarkers = new();
+    private bool _peqAdvanced;
+    private bool _peqDragging;
+    private int _stateTickCounter;
+    private DispatcherTimer? _toastTimer;
+    private string? _toastPath;
 
     public string? InitialPath { get; set; }
 
@@ -104,6 +112,7 @@ public sealed partial class MainWindow : Window
             _timer.Stop();
             _peqSaveTimer?.Stop();
             PeqStore.Save(_peq);
+            SaveState();
             _engine.Dispose();
         };
 
@@ -242,7 +251,6 @@ public sealed partial class MainWindow : Window
             LyricsPanel.Padding = new Thickness(0, compact ? 24 : 80, 0, compact ? 40 : 80);
             LyricsPanel.MaxWidth = Math.Max(220, Math.Min(620, width - padH * 2 - cover - gap - 24));
 
-            OpenLabel.Visibility = width < 860 ? Visibility.Collapsed : Visibility.Visible;
             PlaylistPanel.Width = width < 760 ? width : Math.Clamp(width * 0.42, 320, 380);
         }
         finally
@@ -278,11 +286,19 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        var saved = AppStateStore.Load();
+        if (!string.IsNullOrWhiteSpace(saved.LastFolder) && Directory.Exists(saved.LastFolder))
+        {
+            await OpenFolderAsync(saved.LastFolder, saved.LastTrackPath, saved.PositionSeconds);
+            return;
+        }
+
         ShowEmptyState();
     }
 
     private void ShowEmptyState()
     {
+        CaptionText.Text = "";
         TitleText.Opacity = 0.55;
         HintPanel.Visibility = Visibility.Collapsed;
         EmptyState.Visibility = Visibility.Visible;
@@ -323,9 +339,8 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task OpenFolderAsync(string folder)
+    private async Task OpenFolderAsync(string folder, string? resumeTrackPath = null, double resumeSeconds = 0)
     {
-        _lastFolder = folder;
         ShowHint("正在扫描音乐文件…");
 
         var files = await Task.Run(() =>
@@ -349,10 +364,11 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        await LoadTracksAsync(files);
+        _lastFolder = folder;
+        await LoadTracksAsync(files, resumeTrackPath, resumeSeconds);
     }
 
-    private async Task LoadTracksAsync(List<string> files)
+    private async Task LoadTracksAsync(List<string> files, string? resumeTrackPath = null, double resumeSeconds = 0)
     {
         ShowHint($"正在读取 {files.Count} 首歌曲的信息…");
 
@@ -366,10 +382,14 @@ public sealed partial class MainWindow : Window
             _tracks[i].Number = i + 1;
         }
 
+        await LoadThumbnailsAsync();
+        _indicatorTrack = null;
+
         _shuffle = false;
         UpdateShuffleUi();
         ResetOrder(0);
 
+        if (!string.IsNullOrEmpty(PlaylistSearch.Text)) PlaylistSearch.Text = "";
         PlaylistList.ItemsSource = null;
         PlaylistList.ItemsSource = _tracks;
 
@@ -381,8 +401,46 @@ public sealed partial class MainWindow : Window
         if (_tracks.Count > 0)
         {
             SetTransportEnabled(true);
-            await LoadTrackAsync(_order[0], true);
+
+            int resumeIndex = -1;
+            if (!string.IsNullOrWhiteSpace(resumeTrackPath))
+            {
+                resumeIndex = _tracks.FindIndex(t => string.Equals(t.FilePath, resumeTrackPath, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (resumeIndex >= 0)
+            {
+                int queueIndex = _order.IndexOf(resumeIndex);
+                _pointer = Math.Max(0, queueIndex);
+                await LoadTrackAsync(resumeIndex, false);
+                if (resumeSeconds > 0) _engine.Position = TimeSpan.FromSeconds(resumeSeconds);
+            }
+            else
+            {
+                await LoadTrackAsync(_order[0], true);
+            }
         }
+    }
+
+    private async Task LoadThumbnailsAsync()
+    {
+        var tasks = new List<Task>();
+        foreach (var track in _tracks)
+        {
+            if (track.Cover is { Length: > 0 })
+            {
+                var captured = track;
+                var bytes = track.Cover;
+                tasks.Add(AssignThumbnailAsync(captured, bytes));
+            }
+        }
+
+        if (tasks.Count > 0) await Task.WhenAll(tasks);
+    }
+
+    private static async Task AssignThumbnailAsync(Track track, byte[] bytes)
+    {
+        track.CoverThumb = await CreateBitmapAsync(bytes, 72);
     }
 
     private async Task LoadTrackAsync(int trackIndex, bool play)
@@ -392,15 +450,24 @@ public sealed partial class MainWindow : Window
         int version = ++_loadVersion;
         var track = _tracks[trackIndex];
         _current = track;
+
+        if (_indicatorTrack != null && !ReferenceEquals(_indicatorTrack, track))
+        {
+            _indicatorTrack.IsCurrent = false;
+        }
+        track.IsCurrent = true;
+        _indicatorTrack = track;
+
         if (_clipPreviewing) StopClipPreview(false);
 
-        if (PlaylistList.ItemsSource != null)
+        if (PlaylistList.ItemsSource is IList<Track> visibleTracks)
         {
-            PlaylistList.SelectedIndex = trackIndex;
+            int visibleIndex = visibleTracks.IndexOf(track);
+            PlaylistList.SelectedIndex = visibleIndex;
 
-            if (_playlistOpen)
+            if (_playlistOpen && visibleIndex >= 0)
             {
-                PlaylistList.ScrollIntoView(track);
+                PlaylistList.ScrollIntoView(visibleTracks[visibleIndex]);
             }
         }
 
@@ -430,6 +497,7 @@ public sealed partial class MainWindow : Window
             }
 
             if (play) _engine.Play();
+            UpdatePlayGlyph();
         }
         catch (Exception ex)
         {
@@ -542,6 +610,13 @@ public sealed partial class MainWindow : Window
             }
 
             DurationText.Text = FormatTime(duration);
+        }
+
+        _stateTickCounter++;
+        if (_stateTickCounter >= 40)
+        {
+            _stateTickCounter = 0;
+            SaveState();
         }
 
         if (!_lyricsTimed || _lyricLines.Count == 0) return;
@@ -669,6 +744,7 @@ public sealed partial class MainWindow : Window
     {
         bool playing = _engine.IsPlaying;
         PlayIcon.Glyph = playing ? "\uE769" : "\uE768";
+        if (_current != null) CaptionText.Text = playing ? "正在播放" : "已暂停";
     }
 
     private void HandleMediaFailed(string message)
@@ -705,8 +781,34 @@ public sealed partial class MainWindow : Window
 
         double x = width * ratio;
         SeekFill.Width = x;
-        SeekThumbDot.Margin = new Thickness(Math.Clamp(x - 4.5, 0, Math.Max(0, width - 9)), 0, 0, 0);
+        SeekThumbDot.Margin = new Thickness(Math.Clamp(x - 5, 0, Math.Max(0, width - 10)), 0, 0, 0);
         SeekThumbDot.Opacity = _isSeeking ? 1 : 0;
+    }
+
+    private void UpdateSeekClipMark()
+    {
+        if (_panelTab != PanelTab.Clip || !_playlistOpen || _current == null)
+        {
+            SeekClipMark.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var duration = _engine.Duration;
+        double width = SeekBar.ActualWidth;
+        if (duration.TotalSeconds <= 0.5 || width <= 0)
+        {
+            SeekClipMark.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        double startRatio = Math.Clamp(_clipStart / duration.TotalSeconds, 0, 1);
+        double endRatio = Math.Clamp(_clipEnd / duration.TotalSeconds, 0, 1);
+        double left = width * startRatio;
+        double markWidth = Math.Max(0, width * (endRatio - startRatio));
+
+        SeekClipMark.Margin = new Thickness(left, 0, 0, 0);
+        SeekClipMark.Width = markWidth;
+        SeekClipMark.Visibility = markWidth > 0.5 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ------------------------------------------------------------------ events
@@ -776,16 +878,53 @@ public sealed partial class MainWindow : Window
     {
         int count = _tracks.Count;
         PlaylistCount.Text = count == 0 ? "" : $"{count} 首";
-        PlaylistEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        PlaylistList.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        PlaylistSearch.Visibility = count > 12 ? Visibility.Visible : Visibility.Collapsed;
 
-        if (count == 0) return;
+        if (count == 0)
+        {
+            PlaylistEmpty.Text = "还没有歌曲";
+            PlaylistEmpty.Visibility = Visibility.Visible;
+            PlaylistList.Visibility = Visibility.Collapsed;
+            return;
+        }
 
-        int current = _pointer >= 0 && _pointer < _order.Count ? _order[_pointer] : -1;
-        if (current < 0 || current >= count) return;
+        ApplyPlaylistFilter();
+    }
 
-        PlaylistList.SelectedIndex = current;
-        PlaylistList.ScrollIntoView(_tracks[current], ScrollIntoViewAlignment.Leading);
+    private void PlaylistSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyPlaylistFilter();
+
+    private void ApplyPlaylistFilter()
+    {
+        string query = PlaylistSearch.Text.Trim();
+        List<Track> list;
+
+        if (query.Length == 0)
+        {
+            list = _tracks;
+        }
+        else
+        {
+            list = _tracks.Where(t =>
+                t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                t.Artist.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                t.Album.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        PlaylistList.ItemsSource = list;
+        PlaylistEmpty.Text = query.Length > 0 ? "没有找到匹配的歌曲" : "还没有歌曲";
+        PlaylistEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PlaylistList.Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        int currentTrackIndex = _pointer >= 0 && _pointer < _order.Count ? _order[_pointer] : -1;
+        if (currentTrackIndex >= 0 && currentTrackIndex < _tracks.Count)
+        {
+            int visibleIndex = list.IndexOf(_tracks[currentTrackIndex]);
+            PlaylistList.SelectedIndex = visibleIndex;
+            if (visibleIndex >= 0 && _playlistOpen)
+            {
+                PlaylistList.ScrollIntoView(list[visibleIndex], ScrollIntoViewAlignment.Leading);
+            }
+        }
     }
 
     private void AnimatePlaylist(bool open)
@@ -921,6 +1060,8 @@ public sealed partial class MainWindow : Window
         PreviewClipButton.IsEnabled = ready;
         ClipPreviewHint.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         if (!ready) ClipPreviewHint.Text = "正在读取时长…";
+        if (!_clipPreviewing) PreviewClipLabel.Text = "试听";
+        UpdateSeekClipMark();
 
         if (ready) _ = RenderClipThumbnailAsync();
     }
@@ -929,7 +1070,8 @@ public sealed partial class MainWindow : Window
     {
         ClipStartText.Text = FormatClock(_clipStart);
         ClipEndText.Text = FormatClock(_clipEnd);
-        ClipSummary.Text = $"片段长度 {FormatClock(Math.Max(0, _clipEnd - _clipStart))} · 1920×1080";
+        ClipSummary.Text = $"长度 {FormatClock(Math.Max(0, _clipEnd - _clipStart))}";
+        UpdateSeekClipMark();
     }
 
     private static string FormatClock(double seconds)
@@ -1036,7 +1178,7 @@ public sealed partial class MainWindow : Window
         if (!_clipPreviewing) return;
 
         _clipPreviewing = false;
-        PreviewClipLabel.Text = "预览";
+        PreviewClipLabel.Text = "试听";
         PreviewClipButton.Background = new SolidColorBrush(Colors.Transparent);
 
         if (pause && _engine.IsPlaying)
@@ -1067,14 +1209,14 @@ public sealed partial class MainWindow : Window
         GenerateClipButton.IsEnabled = false;
         PreviewClipButton.IsEnabled = false;
         ClipStatus.Visibility = Visibility.Visible;
-        ClipStatus.Text = "正在生成视频…";
+        ClipStatus.Text = "正在制作…";
 
         try
         {
             string path = await ClipExporter.RenderAsync(
                 track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq);
             ClipStatus.Visibility = Visibility.Collapsed;
-            await ShowMessageAsync("导出完成", path, "打开文件夹", path);
+            ShowToast("已保存 · " + Path.GetFileName(path), path);
         }
         catch (Exception ex)
         {
@@ -1090,6 +1232,45 @@ public sealed partial class MainWindow : Window
 
     private void BuildPeqUi()
     {
+        for (int p = 0; p < PeqPresets.All.Count; p++)
+        {
+            var preset = PeqPresets.All[p];
+            var presetLabel = new TextBlock
+            {
+                Text = preset.Name,
+                FontSize = 12,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+
+            var presetButton = new Button
+            {
+                Width = 68,
+                Height = 30,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(15),
+                Style = (Style)Application.Current.Resources["GhostButtonStyle"],
+                Content = presetLabel,
+            };
+            AutomationProperties.SetName(presetButton, $"预设：{preset.Name}");
+            presetButton.Click += (_, _) => ApplyPeqPreset(preset);
+
+            _peqPresetButtons.Add(presetButton);
+            PeqPresetBar.Children.Add(presetButton);
+        }
+
+        for (int i = 0; i < _peq.Bands.Count; i++)
+        {
+            var marker = new Microsoft.UI.Xaml.Shapes.Ellipse
+            {
+                Width = 7,
+                Height = 7,
+                Fill = new SolidColorBrush(Colors.White),
+                IsHitTestVisible = false,
+            };
+            _peqMarkers.Add(marker);
+            PeqCanvas.Children.Add(marker);
+        }
+
         for (int i = 0; i < _peq.Bands.Count; i++)
         {
             int index = i;
@@ -1124,6 +1305,95 @@ public sealed partial class MainWindow : Window
     {
         _peqBand = Math.Clamp(index, 0, _peq.Bands.Count - 1);
         SyncPeqUi();
+    }
+
+    private void ApplyPeqPreset(PeqPresets.Preset preset)
+    {
+        _peq.Enabled = true;
+        _peq.Bands = preset.CreateBands().ToList();
+        SyncPeqUi();
+        CommitPeqChange();
+    }
+
+    private void PeqAdvancedToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _peqAdvanced = !_peqAdvanced;
+        PeqAdvancedPanel.Visibility = _peqAdvanced ? Visibility.Visible : Visibility.Collapsed;
+        PeqAdvancedLabel.Text = _peqAdvanced ? "收起高级" : "高级调节";
+    }
+
+    private void UpdatePeqPresetHighlight()
+    {
+        var match = PeqPresets.Match(_peq);
+        for (int i = 0; i < _peqPresetButtons.Count; i++)
+        {
+            bool active = _peq.Enabled && ReferenceEquals(PeqPresets.All[i], match);
+            _peqPresetButtons[i].Background = new SolidColorBrush(active ? Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
+            if (_peqPresetButtons[i].Content is TextBlock text)
+            {
+                text.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+            }
+        }
+    }
+
+    private void PeqCurve_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (_peq.Bands.Count == 0) return;
+
+        var point = e.GetCurrentPoint(PeqCanvas).Position;
+
+        // pick the band whose frequency handle sits closest horizontally
+        int nearest = 0;
+        double best = double.MaxValue;
+        for (int i = 0; i < _peq.Bands.Count; i++)
+        {
+            double x = FrequencyToSlider(_peq.Bands[i].Frequency) / 1000.0 * 300.0;
+            double distance = Math.Abs(x - point.X);
+            if (distance < best)
+            {
+                best = distance;
+                nearest = i;
+            }
+        }
+
+        _peqBand = nearest;
+        _peqDragging = true;
+        PeqCurveArea.CapturePointer(e.Pointer);
+        SyncPeqUi();
+        ApplyPeqCurveDrag(point.Y);
+        e.Handled = true;
+    }
+
+    private void PeqCurve_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_peqDragging) return;
+
+        var point = e.GetCurrentPoint(PeqCanvas).Position;
+        ApplyPeqCurveDrag(point.Y);
+        e.Handled = true;
+    }
+
+    private void PeqCurve_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_peqDragging) return;
+
+        _peqDragging = false;
+        PeqCurveArea.ReleasePointerCapture(e.Pointer);
+        e.Handled = true;
+    }
+
+    private void ApplyPeqCurveDrag(double y)
+    {
+        double db = (55 - y) / 37.0 * 15.0;
+        db = Math.Clamp(Math.Round(db * 2) / 2, -12, 12);
+
+        var band = _peq.Bands[_peqBand];
+        if (Math.Abs(band.GainDb - db) < 0.01) return;
+
+        band.GainDb = db;
+        _peq.Enabled = true;
+        SyncPeqUi();
+        CommitPeqChange();
     }
 
     private void SyncPeqUi()
@@ -1166,6 +1436,7 @@ public sealed partial class MainWindow : Window
             PeqQSlider.IsEnabled = _peq.Enabled;
 
             UpdatePeqValueLabels();
+            UpdatePeqPresetHighlight();
         }
         finally
         {
@@ -1262,6 +1533,7 @@ public sealed partial class MainWindow : Window
     {
         _engine.ApplyPeq(_peq);
         UpdatePeqCurve();
+        UpdatePeqPresetHighlight();
         SavePeqSoon();
     }
 
@@ -1302,7 +1574,82 @@ public sealed partial class MainWindow : Window
 
         PeqCurve.Points = points;
         PeqCurve.Opacity = _peq.Enabled ? 1 : 0.28;
+
+        for (int i = 0; i < _peqMarkers.Count && i < _peq.Bands.Count; i++)
+        {
+            var band = _peq.Bands[i];
+            double x = FrequencyToSlider(band.Frequency) / 1000.0 * canvasWidth;
+            double db = Math.Clamp(band.GainDb, -15, 15);
+            double y = centerY - db / 15 * rangeY;
+            double size = i == _peqBand ? 9.0 : 7.0;
+
+            var marker = _peqMarkers[i];
+            marker.Width = size;
+            marker.Height = size;
+            marker.Fill = new SolidColorBrush(i == _peqBand ? Colors.White : Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF));
+            marker.Opacity = _peq.Enabled && band.Enabled ? 1 : 0.3;
+            Canvas.SetLeft(marker, x - size / 2);
+            Canvas.SetTop(marker, y - size / 2);
+        }
     }
+    private void SaveState()
+    {
+        if (string.IsNullOrEmpty(_lastFolder)) return;
+
+        AppStateStore.Save(new AppState
+        {
+            LastFolder = _lastFolder,
+            LastTrackPath = _current?.FilePath,
+            PositionSeconds = _engine.Position.TotalSeconds,
+        });
+    }
+
+    private void ShowToast(string text, string? revealPath = null)
+    {
+        ToastText.Text = text;
+        _toastPath = revealPath;
+        ToastRevealButton.Visibility = string.IsNullOrEmpty(revealPath) ? Visibility.Collapsed : Visibility.Visible;
+
+        if (_toastTimer == null)
+        {
+            _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(9) };
+            _toastTimer.Tick += (_, _) => HideToast();
+        }
+
+        _toastTimer.Stop();
+        _toastTimer.Start();
+
+        ToastBar.Visibility = Visibility.Visible;
+        ToastBar.Opacity = 0;
+        FadeTo(ToastBar, 1, 200);
+    }
+
+    private void HideToast()
+    {
+        _toastTimer?.Stop();
+        ToastBar.Visibility = Visibility.Collapsed;
+        ToastBar.Opacity = 0;
+    }
+
+    private void ToastCloseButton_Click(object sender, RoutedEventArgs e) => HideToast();
+
+    private void ToastRevealButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(_toastPath))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_toastPath}\"") { UseShellExecute = true });
+            }
+            catch
+            {
+                // explorer is best effort
+            }
+        }
+
+        HideToast();
+    }
+
     private async Task ShowMessageAsync(string title, string message, string? primaryText = null, string? revealPath = null)
     {
         var dialog = new ContentDialog
@@ -1378,12 +1725,20 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void SeekBar_PointerEntered(object sender, PointerRoutedEventArgs e) =>
+    private void SeekBar_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
         SeekTrack.Background = TrackHoverBrush;
+        SeekTrack.Height = 6;
+        SeekFill.Height = 6;
+    }
 
     private void SeekBar_PointerExited(object sender, PointerRoutedEventArgs e)
     {
-        if (!_isSeeking) SeekTrack.Background = TrackBrush;
+        if (_isSeeking) return;
+
+        SeekTrack.Background = TrackBrush;
+        SeekTrack.Height = 4;
+        SeekFill.Height = 4;
     }
 
     private void SeekBar_PointerPressed(object sender, PointerRoutedEventArgs e)

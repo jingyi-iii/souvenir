@@ -9,6 +9,20 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
+            <!--  Monochrome accent: keep sliders, switches and selection in the app's black & white  -->
+            <Color x:Key="SystemAccentColor">#FFFFFFFF</Color>
+            <Color x:Key="SystemAccentColorLight1">#FFFFFFFF</Color>
+            <Color x:Key="SystemAccentColorLight2">#FFFFFFFF</Color>
+            <Color x:Key="SystemAccentColorLight3">#FFFFFFFF</Color>
+            <Color x:Key="SystemAccentColorDark1">#D9FFFFFF</Color>
+            <Color x:Key="SystemAccentColorDark2">#B3FFFFFF</Color>
+            <Color x:Key="SystemAccentColorDark3">#8CFFFFFF</Color>
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#E6FFFFFF" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#CCFFFFFF" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#FF0B0B0D" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#FF0B0B0D" />
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#FF0B0B0D" />
             <Style x:Key="DialogPrimaryButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="#FFFFFFFF" />
                 <Setter Property="Foreground" Value="#0B0B0D" />
