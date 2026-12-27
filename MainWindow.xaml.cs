@@ -7,6 +7,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -29,6 +30,8 @@ namespace Souvenir;
 
 public sealed partial class MainWindow : Window
 {
+    private const double ClipThumbSize = 28;
+
     private enum PanelTab
     {
         Playlist,
@@ -69,7 +72,6 @@ public sealed partial class MainWindow : Window
     private double _clipStart;
     private double _clipEnd;
     private bool _clipPreviewing;
-    private bool _clipAdjusting;
     private int _clipPreviewVersion;
     private DispatcherTimer? _clipPreviewTimer;
     private double _lyricFontSize = 20;
@@ -299,15 +301,16 @@ public sealed partial class MainWindow : Window
             if (_studioOpen)
             {
                 double controlsHeight = StudioControls.ActualHeight > 20 ? StudioControls.ActualHeight : 112;
-                double studioAvailHeight = Math.Max(0, height - 46 - transportHeight - controlsHeight - 32);
+                double studioAvailHeight = Math.Max(0, height - 46 - controlsHeight - 32);
 
-                // Fit the 16:9 preview into the height that is actually left. A width floor
-                // (the old 300 DIP) overflowed the layout and clipped the top of the preview
-                // in a 600x400 window.
+                // Studio hides the main transport, so the preview owns that height. A width
+                // floor (the old 300 DIP) overflowed and clipped the smallest window.
                 double studioWidth = Math.Min(width - padH * 2, studioAvailHeight * 16.0 / 9.0);
                 studioWidth = Math.Max(120, studioWidth);
                 StudioPreviewBorder.Width = studioWidth;
                 StudioPreviewBorder.Height = studioWidth * 9.0 / 16.0;
+                StudioControls.Width = studioWidth;
+                QualityLabel.Visibility = studioWidth >= 520 ? Visibility.Visible : Visibility.Collapsed;
                 ToastBar.Margin = new Thickness(0, 0, 0, Math.Max(18, controlsHeight + 28));
             }
             else
@@ -752,7 +755,11 @@ public sealed partial class MainWindow : Window
             StopClipPreview(true);
         }
 
-        if (_shelfPlayerOpen) UpdateShelfPlayerUi();
+        if (_shelfPlayerOpen)
+        {
+            UpdateShelfPlayerUi();
+            EnsureShelfPlayerFocus();
+        }
 
         // Layout can finish after the last fade pass (new lyric blocks start at ActualHeight 0,
         // and a paused track never scrolls). Re-apply the edge fade once geometry is real.
@@ -853,6 +860,7 @@ public sealed partial class MainWindow : Window
     private void UpdateTitleBarEntries()
     {
         TitleBarButtons.Visibility = IsHome ? Visibility.Visible : Visibility.Collapsed;
+        StudioBackButton.Visibility = _studioOpen ? Visibility.Visible : Visibility.Collapsed;
         Root.Focus(FocusState.Programmatic);
     }
 
@@ -980,8 +988,8 @@ public sealed partial class MainWindow : Window
         }
         else if (_studioOpen)
         {
-            // In Studio the one white button is the audition: the first press starts
-            // at the clip start, later presses resume. There is no second 试听 button.
+            // Studio's audition: the first press starts at the clip start, later
+            // presses resume. The main transport is hidden while Studio is open.
             if (_clipPreviewing)
             {
                 _engine.Play();
@@ -1011,16 +1019,11 @@ public sealed partial class MainWindow : Window
 
     private void UpdateStudioTransport()
     {
-        if (_studioOpen)
-        {
-            AutomationProperties.SetName(PlayButton, "试听这一段");
-            ToolTipService.SetToolTip(PlayButton, "试听这一段 (空格)");
-        }
-        else
-        {
-            AutomationProperties.SetName(PlayButton, "播放或暂停");
-            ToolTipService.SetToolTip(PlayButton, "播放 / 暂停 (空格)");
-        }
+        bool playing = _engine.IsPlaying;
+        StudioAuditionIcon.Glyph = playing ? "\uE769" : "\uE768";
+        StudioAuditionLabel.Text = playing ? "暂停试听" : "试听这一段";
+        AutomationProperties.SetName(StudioAuditionButton, playing ? "暂停试听" : "试听这一段");
+        ToolTipService.SetToolTip(StudioAuditionButton, playing ? "暂停试听 (空格)" : "试听这一段 (空格)");
     }
 
     private void Next()
@@ -1079,6 +1082,7 @@ public sealed partial class MainWindow : Window
         bool playing = _engine.IsPlaying;
         PlayIcon.Glyph = playing ? "\uE769" : "\uE768";
         if (_current != null) CaptionText.Text = playing ? "正在播放" : "已暂停";
+        UpdateStudioTransport();
     }
 
     private void HandleMediaFailed(string message)
@@ -1124,35 +1128,11 @@ public sealed partial class MainWindow : Window
         SeekThumbDot.Opacity = _isSeeking ? 1 : 0;
     }
 
-    private void UpdateSeekClipMark()
-    {
-        if (!_studioOpen || _current == null)
-        {
-            SeekClipMark.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        var duration = _engine.Duration;
-        double width = SeekBar.ActualWidth;
-        if (duration.TotalSeconds <= 0.5 || width <= 0)
-        {
-            SeekClipMark.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        double startRatio = Math.Clamp(_clipStart / duration.TotalSeconds, 0, 1);
-        double endRatio = Math.Clamp(_clipEnd / duration.TotalSeconds, 0, 1);
-        double left = width * startRatio;
-        double markWidth = Math.Max(0, width * (endRatio - startRatio));
-
-        SeekClipMark.Margin = new Thickness(left, 0, 0, 0);
-        SeekClipMark.Width = markWidth;
-        SeekClipMark.Visibility = markWidth > 0.5 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
     // ------------------------------------------------------------------ events
 
     private void PlayButton_Click(object sender, RoutedEventArgs e) => TogglePlay();
+
+    private void StudioAuditionButton_Click(object sender, RoutedEventArgs e) => TogglePlay();
 
     private void NextButton_Click(object sender, RoutedEventArgs e) => Next();
 
@@ -1372,22 +1352,20 @@ public sealed partial class MainWindow : Window
     {
         if (_current == null)
         {
-            ClipTrackLabel.Text = "还没有播放的歌曲";
             ClipPreviewHint.Text = "先选一首歌";
             ClipPreviewHint.Visibility = Visibility.Visible;
             GenerateClipButton.IsEnabled = false;
+            StudioAuditionButton.IsEnabled = false;
             return;
         }
 
         var duration = _engine.Duration;
         double total = Math.Max(1, duration.TotalSeconds);
+        ClipStatus.Visibility = Visibility.Collapsed;
+        ClipSummary.Visibility = Visibility.Visible;
 
         bool trackChanged = !ReferenceEquals(_clipTrack, _current);
         _clipTrack = _current;
-
-        _clipAdjusting = true;
-        ClipStartSlider.Maximum = total;
-        ClipEndSlider.Maximum = total;
 
         if (trackChanged || resetRange || _clipEnd <= 0.5)
         {
@@ -1401,60 +1379,103 @@ public sealed partial class MainWindow : Window
             _clipEnd = Math.Clamp(_clipEnd, _clipStart + 3, total);
         }
 
-        ClipStartSlider.Value = _clipStart;
-        ClipEndSlider.Value = _clipEnd;
-        _clipAdjusting = false;
-
-        ClipTrackLabel.Text = $"{_current.Title} · {_current.DisplayArtist}";
         UpdateClipLabels();
 
         bool ready = total >= 5;
         GenerateClipButton.IsEnabled = ready;
+        StudioAuditionButton.IsEnabled = ready;
         ClipPreviewHint.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         if (!ready) ClipPreviewHint.Text = "正在读取时长…";
-        UpdateSeekClipMark();
 
         if (ready) _ = RenderClipThumbnailAsync();
     }
 
     private void UpdateClipLabels()
     {
-        ClipStartText.Text = FormatClock(_clipStart);
-        ClipEndText.Text = FormatClock(_clipEnd);
-        ClipSummary.Text = $"长度 {FormatClock(Math.Max(0, _clipEnd - _clipStart))}";
-        UpdateSeekClipMark();
+        ClipStartText.Text = $"开始 {FormatClock(_clipStart)}";
+        ClipEndText.Text = $"结束 {FormatClock(_clipEnd)}";
+        ClipSummary.Text = $"选中 {FormatClock(Math.Max(0, _clipEnd - _clipStart))}";
+        AutomationProperties.SetName(ClipStartThumb, $"选区起点 {FormatClock(_clipStart)}");
+        AutomationProperties.SetName(ClipEndThumb, $"选区终点 {FormatClock(_clipEnd)}");
+        UpdateClipRangeUi();
+    }
+
+    private void UpdateClipRangeUi()
+    {
+        if (_current == null) return;
+
+        double width = ClipRangeBar.ActualWidth;
+        if (width <= 0) return;
+
+        double total = Math.Max(1, _engine.Duration.TotalSeconds);
+        double inset = ClipThumbSize / 2;
+        double span = Math.Max(1, width - ClipThumbSize);
+        double startX = inset + span * Math.Clamp(_clipStart / total, 0, 1);
+        double endX = inset + span * Math.Clamp(_clipEnd / total, 0, 1);
+
+        Canvas.SetLeft(ClipStartThumb, startX - inset);
+        Canvas.SetLeft(ClipEndThumb, endX - inset);
+        Canvas.SetLeft(ClipRangeFill, startX);
+        ClipRangeFill.Width = Math.Max(0, endX - startX);
+    }
+
+    private void ClipRangeBar_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateClipRangeUi();
+
+    private void ClipStartThumb_PointerEntered(object sender, PointerRoutedEventArgs e) => BringClipThumbToFront(start: true);
+
+    private void ClipEndThumb_PointerEntered(object sender, PointerRoutedEventArgs e) => BringClipThumbToFront(start: false);
+
+    // At the 3-second minimum the two 28 DIP hit targets can overlap. Keep the
+    // handle under the pointer on top so either one stays grabbable.
+    private void BringClipThumbToFront(bool start)
+    {
+        Canvas.SetZIndex(ClipStartThumb, start ? 1 : 0);
+        Canvas.SetZIndex(ClipEndThumb, start ? 0 : 1);
+    }
+
+    private void ClipStartThumb_DragDelta(object sender, DragDeltaEventArgs e) => DragClipHandle(start: true, e.HorizontalChange);
+
+    private void ClipEndThumb_DragDelta(object sender, DragDeltaEventArgs e) => DragClipHandle(start: false, e.HorizontalChange);
+
+    private void DragClipHandle(bool start, double horizontalChange)
+    {
+        double total = _engine.Duration.TotalSeconds;
+        if (total < 5) return;
+
+        double span = Math.Max(1, ClipRangeBar.ActualWidth - ClipThumbSize);
+        NudgeClipHandle(start, horizontalChange * total / span);
+    }
+
+    private void NudgeClipHandle(bool start, double seconds)
+    {
+        double total = _engine.Duration.TotalSeconds;
+        if (total < 5) return;
+
+        double newStart = _clipStart;
+        double newEnd = _clipEnd;
+
+        if (start)
+        {
+            newStart = Math.Clamp(_clipStart + seconds, 0, Math.Max(0, _clipEnd - 3));
+        }
+        else
+        {
+            newEnd = Math.Clamp(_clipEnd + seconds, Math.Min(total, _clipStart + 3), total);
+        }
+
+        if (Math.Abs(newStart - _clipStart) < 0.001 && Math.Abs(newEnd - _clipEnd) < 0.001) return;
+
+        _clipStart = newStart;
+        _clipEnd = newEnd;
+        UpdateClipLabels();
+        StopClipPreview(true);
+        ScheduleClipThumbnail();
     }
 
     private static string FormatClock(double seconds)
     {
         var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
         return $"{(int)time.TotalMinutes:00}:{time.Seconds:00}";
-    }
-
-    private void ClipSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
-    {
-        if (_clipAdjusting) return;
-
-        _clipAdjusting = true;
-        if (ReferenceEquals(sender, ClipStartSlider))
-        {
-            if (ClipStartSlider.Value > ClipEndSlider.Value - 3)
-            {
-                ClipStartSlider.Value = Math.Max(0, ClipEndSlider.Value - 3);
-            }
-        }
-        else if (ClipEndSlider.Value < ClipStartSlider.Value + 3)
-        {
-            ClipEndSlider.Value = Math.Min(ClipEndSlider.Maximum, ClipStartSlider.Value + 3);
-        }
-        _clipAdjusting = false;
-
-        _clipStart = ClipStartSlider.Value;
-        _clipEnd = ClipEndSlider.Value;
-        UpdateClipLabels();
-
-        StopClipPreview(true);
-        ScheduleClipThumbnail();
     }
 
     private void ScheduleClipThumbnail()
@@ -1751,6 +1772,25 @@ public sealed partial class MainWindow : Window
         {
             if (_shelfPlayerOpen) ShelfPlayerBackButton.Focus(FocusState.Programmatic);
         });
+    }
+
+    // The shelf player can lose keyboard focus to the window while the media
+    // element settles. Re-assert whichever player button owns focus, or put
+    // focus back on the back button, so Esc / Space reach Root.PreviewKeyDown.
+    private void EnsureShelfPlayerFocus()
+    {
+        object? focused = FocusManager.GetFocusedElement(Root.XamlRoot);
+        if (ReferenceEquals(focused, ShelfPlayerBackButton) ||
+            ReferenceEquals(focused, ShelfPlayerRevealButton) ||
+            ReferenceEquals(focused, ShelfPlayerPlayButton))
+        {
+            // The media host can leave keyboard focus on the top-level window
+            // even though FocusManager still reports the button as focused.
+            ((UIElement)focused).Focus(FocusState.Programmatic);
+            return;
+        }
+
+        ShelfPlayerBackButton.Focus(FocusState.Programmatic);
     }
 
     private void ShelfPlayerBack_Click(object sender, RoutedEventArgs e) => CloseShelfPlayer();
@@ -2136,19 +2176,23 @@ public sealed partial class MainWindow : Window
 
     private void StudioButton_Click(object sender, RoutedEventArgs e) => EnterStudio();
 
-    private void ExitStudioButton_Click(object sender, RoutedEventArgs e) => ExitStudio();
+    private void StudioBackButton_Click(object sender, RoutedEventArgs e) => ExitStudio();
 
     private void EnterStudio()
     {
         if (_current == null || !IsHome) return;
 
+        // Studio is a quiet workbench: the main transport gives way to the clip
+        // range, so there is no half-hidden playback running behind it.
+        if (_engine.IsPlaying) _engine.Pause();
+        TransportPanel.Visibility = Visibility.Collapsed;
         _studioOpen = true;
         UpdateTitleBarEntries();
         ContentGrid.Visibility = Visibility.Collapsed;
         StudioLayer.Opacity = 0;
         StudioLayer.Visibility = Visibility.Visible;
         FadeTo(StudioLayer, 1, 220);
-        UpdateStudioTransport();
+        UpdatePlayGlyph();
         ApplyLayout();
 
         _clipTrack = null;
@@ -2163,14 +2207,15 @@ public sealed partial class MainWindow : Window
         StopClipPreview(true);
         _studioOpen = false;
         UpdateTitleBarEntries();
+        TransportPanel.Visibility = Visibility.Visible;
         _clipTrack = null;
         StudioLayer.Visibility = Visibility.Collapsed;
         ContentGrid.Visibility = Visibility.Visible;
         ContentGrid.Opacity = 0;
         FadeTo(ContentGrid, 1, 200);
-        UpdateStudioTransport();
-        UpdateSeekClipMark();
+        UpdatePlayGlyph();
         ApplyLayout();
+        DispatcherQueue.TryEnqueue(() => ApplyLayout());
     }
 
     // --------------------------------------------------------------- equalizer
@@ -2622,6 +2667,18 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (_studioOpen && !control && (e.Key == VirtualKey.Left || e.Key == VirtualKey.Right))
+        {
+            bool startFocused = ClipStartThumb.FocusState != FocusState.Unfocused;
+            bool endFocused = ClipEndThumb.FocusState != FocusState.Unfocused;
+            if (startFocused || endFocused)
+            {
+                e.Handled = true;
+                NudgeClipHandle(startFocused, e.Key == VirtualKey.Right ? 1 : -1);
+                return;
+            }
+        }
+
         if (_shelfOpen)
         {
             switch (e.Key)
@@ -2653,19 +2710,19 @@ public sealed partial class MainWindow : Window
                 e.Handled = true;
                 TogglePlay();
                 break;
-            case VirtualKey.Right when control:
+            case VirtualKey.Right when control && !_studioOpen:
                 e.Handled = true;
                 Next();
                 break;
-            case VirtualKey.Left when control:
+            case VirtualKey.Left when control && !_studioOpen:
                 e.Handled = true;
                 Previous();
                 break;
-            case VirtualKey.Right:
+            case VirtualKey.Right when !_studioOpen:
                 e.Handled = true;
                 SeekBy(5);
                 break;
-            case VirtualKey.Left:
+            case VirtualKey.Left when !_studioOpen:
                 e.Handled = true;
                 SeekBy(-5);
                 break;

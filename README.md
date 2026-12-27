@@ -21,11 +21,11 @@ Playlist:
 - **Playback controls** — play / pause, previous, next, sequential playback, shuffle
 - **Playlist** — a slide-out list with cover thumbnails and a white now-playing marker instead of row numbers; search appears once a folder has more than 12 tracks; click a row to switch, the current track scrolls into view
 - **It remembers** — the last folder, track and playback position come back on the next launch (paused), alongside the current EQ curve
-- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; pick a range, audition it with the single white play button, choose the export `音质` (标准 / 无损) and save a 1920×1080 clip
+- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; one range bar picks the span, `试听这一段` auditions it, and one `保存这一刻` action exports it in the remembered `音质` (标准 / 无损) at 1920×1080
 - **Souvenir shelf** — every saved clip becomes a card on a wall inside the app: 16:9 thumbnail, the lyric line at its start, length and date. Click a card to replay it in-app with Souvenir's own transport bar; `回到这首歌` jumps back to that moment and `…` renames, reveals or deletes the card
 - **Listen mode** — double-click the cover (or press `F`): chrome fades away, the current lyric gets a size step and lines fade at the viewport edge; after three seconds of pointer stillness the cursor hides. Moving the mouse brings the controls back; `Esc` leaves
 - **Parametric EQ** — presets up front, a directly draggable six-band response curve, and type chips for peaking / low shelf / high shelf; applied to playback and clip export
-- **Seeking** — click or drag the progress bar (it thickens on hover and shows the clip range while Studio is open); the jump is applied when you release the mouse
+- **Seeking** — click or drag the progress bar (it thickens on hover); the jump is applied when you release the mouse
 - **Opening music** — the folder icon in the top right (or the welcome screen) opens an in-app directory browser; you can also drop a folder or file onto the main stage, or pass a path argument at launch
 - **Metadata** — reads embedded covers and lyrics automatically; falls back to a sidecar `.lrc` file when there are no embedded lyrics
 - **Responsive layout** — cover, font sizes, margins and button sizes are recalculated as the window resizes; minimum 600×400 DIP
@@ -52,9 +52,9 @@ Key details:
 
 | Key | Action |
 | --- | --- |
-| `Space` | Play / pause |
-| `←` / `→` | Back / forward 5 seconds |
-| `Ctrl + ←` / `Ctrl + →` | Previous / next track |
+| `Space` | Play / pause; in Studio, start or pause the audition |
+| `←` / `→` | Back / forward 5 seconds; with a Studio range handle focused, move it 1 second |
+| `Ctrl + ←` / `Ctrl + →` | Previous / next track (main stage only) |
 | `Ctrl + O` | Open music folder (main stage only) |
 | `Ctrl + L` | Open / close the playlist drawer (main stage) |
 | `Ctrl + S` | Open Studio (main stage only) |
@@ -75,16 +75,17 @@ Souvenir remembers that folder, the track you were on and how far into it you go
 
 ## Studio — keep this moment
 
-The camera button in the title bar (or `Ctrl+S`) opens Studio for the current song. The regular stage gives way to a large 16:9 preview of the rendered clip, with the range controls underneath:
+The camera button in the title bar (or `Ctrl+S`) opens Studio for the current song, paused. The main transport gives way to one large 16:9 preview of the rendered clip, with a single range rail and one action row underneath:
 
 ![Studio](shots/studio.png)
 
 - The preview is the real rendered frame (cover card + lyrics + highlighted line) and refreshes as soon as you change the start time
-- Two sliders set start / end (default: from where you are to 30 seconds later); clip length is limited to 3 seconds – 5 minutes
-- The single white play button auditions the chosen range (it is labelled `试听这一段` while Studio is open): pressing it jumps to the start and plays, pause/resume continues within the range, and it stops automatically at the clip end. The selected span is highlighted on the progress bar
-- `保存这一刻` exports in the quality chosen by the small `音质` toggle next to the length: `标准` is a 1920×1080 MP4 (AAC 192 kbps); `无损` writes a Matroska `.mkv` whose H.264 frames are the same but whose audio is a bit-exact FLAC track (libFLAC, original sample rate, 16- or 24-bit, 24-bit when the PEQ is engaged) muxed by a small built-in writer — no ffmpeg required. The chosen quality is remembered across launches
-- progress takes over the length readout; the confirmation toast sits above the controls (so it no longer covers them) and offers to reveal the file in its folder
-- `返回` (or Esc) goes back to the player; the four title-bar shortcuts are hidden while Studio is open
+- One range rail shows the whole song; drag either round handle to move that end (the bright line is the kept span). The default is from where you are to 30 seconds later, and the span cannot be shorter than 3 seconds. A focused handle moves in 1-second steps with `←` / `→`
+- The `试听这一段` button below the rail plays only the chosen span; it becomes `暂停试听` while playing and stops at the clip end. `Space` does the same
+- Start, end and selected length are shown under the rail. During export, progress replaces the length readout
+- `保存这一刻` sits next to the small `音质` toggle: `标准` is a 1920×1080 MP4 (AAC 192 kbps); `无损` writes a Matroska `.mkv` whose H.264 frames are the same but whose audio is a bit-exact FLAC track (libFLAC, original sample rate, 16- or 24-bit, 24-bit when the PEQ is engaged) muxed by a small built-in writer — no ffmpeg required. The chosen quality is remembered across launches
+- the confirmation toast sits above the controls (so it no longer covers them) and offers to reveal the file in its folder
+- `← 返回` sits at the top-left of the title bar (or press Esc); the four main title-bar shortcuts are hidden while Studio is open
 - The output includes the original audio for that range; lyrics advance along the LRC timeline with a 0.5 s scroll transition rendered frame by frame at 30 fps
 - Files are saved to `%USERPROFILE%\Videos\Souvenir`
 
