@@ -289,9 +289,13 @@ public sealed partial class MainWindow : Window
             if (_studioOpen)
             {
                 double controlsHeight = StudioControls.ActualHeight > 20 ? StudioControls.ActualHeight : 112;
-                double studioAvailHeight = height - 46 - transportHeight - controlsHeight - 32;
-                double studioWidth = Math.Min(width - padH * 2, Math.Max(240, studioAvailHeight) * 16.0 / 9.0);
-                studioWidth = Math.Max(300, studioWidth);
+                double studioAvailHeight = Math.Max(0, height - 46 - transportHeight - controlsHeight - 32);
+
+                // Fit the 16:9 preview into the height that is actually left. A width floor
+                // (the old 300 DIP) overflowed the layout and clipped the top of the preview
+                // in a 600x400 window.
+                double studioWidth = Math.Min(width - padH * 2, studioAvailHeight * 16.0 / 9.0);
+                studioWidth = Math.Max(120, studioWidth);
                 StudioPreviewBorder.Width = studioWidth;
                 StudioPreviewBorder.Height = studioWidth * 9.0 / 16.0;
             }
