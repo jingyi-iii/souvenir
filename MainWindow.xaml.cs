@@ -353,8 +353,10 @@ public sealed partial class MainWindow : Window
 
             try
             {
+                double height = block.ActualHeight;
+                if (height <= 0) continue; // layout has not measured this new block yet
+
                 double y = block.TransformToVisual(LyricsScroll).TransformPoint(new Point(0, 0)).Y;
-                double height = block.ActualHeight > 0 ? block.ActualHeight : block.DesiredSize.Height;
                 double top = Math.Clamp(y / fade, 0, 1);
                 double bottom = Math.Clamp((viewport - (y + height)) / fade, 0, 1);
                 factor = Math.Min(top, bottom);
@@ -718,6 +720,10 @@ public sealed partial class MainWindow : Window
         }
 
         if (_shelfPlayerOpen) UpdateShelfPlayerUi();
+
+        // Layout can finish after the last fade pass (new lyric blocks start at ActualHeight 0,
+        // and a paused track never scrolls). Re-apply the edge fade once geometry is real.
+        if (_lyricBlocks.Count > 0) ApplyLyricEdgeFade();
 
         if (duration.TotalSeconds > 0.5)
         {
