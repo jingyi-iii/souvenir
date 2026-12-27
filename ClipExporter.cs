@@ -134,6 +134,69 @@ internal static class ClipExporter
         }
     }
 
+    /// <summary>
+    /// Renders the same H.264 video to a temporary MP4, then replaces its AAC track with a
+    /// lossless FLAC track (libFLAC) and re-muxes video + audio into a Matroska .mkv file.
+    /// </summary>
+    public static async Task<string> RenderLosslessAsync(
+        Track track,
+        TimeSpan totalDuration,
+        TimeSpan start,
+        TimeSpan end,
+        string outputDirectory,
+        Action<string>? report = null,
+        PeqSettings? peq = null)
+    {
+        string workDir = Path.Combine(Path.GetTempPath(), "souvenir-lossless-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(workDir);
+
+        try
+        {
+            string videoMp4 = await RenderAsync(track, totalDuration, start, end, workDir, report, peq);
+
+            report?.Invoke("正在编码无损音轨…");
+            var audio = await Task.Run(() =>
+            {
+                using var source = new LosslessAudioSource(track.FilePath, start, end, peq);
+                var flac = FlacEncoder.Encode(source.Provider, source.TotalFrames, source.BitsPerSample);
+                return (Flac: flac, SampleRate: source.SampleRate, Channels: source.Channels,
+                    BitsPerSample: source.BitsPerSample, TotalFrames: source.TotalFrames);
+            });
+
+            long encodedFrames = 0;
+            foreach (int n in audio.Flac.FrameSamples) encodedFrames += n;
+            if (encodedFrames != audio.TotalFrames)
+            {
+                throw new InvalidOperationException("FLAC sample count does not match the requested clip length.");
+            }
+
+            report?.Invoke("正在封装 MKV…");
+            var video = Mp4VideoReader.Read(videoMp4);
+
+            Directory.CreateDirectory(outputDirectory);
+            string safeTitle = Sanitize(track.Title);
+            string fileName = $"{safeTitle} {Format(start)}-{Format(end)} 无损.mkv";
+            string outputPath = Path.Combine(outputDirectory, fileName);
+
+            await Task.Run(() => MkvWriter.Write(
+                outputPath, video.AvcConfig, video.Packets, FrameWidth, FrameHeight,
+                audio.Flac, audio.SampleRate, audio.Channels, audio.BitsPerSample,
+                video.DurationMs, track.Title, track.Artist));
+
+            return outputPath;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(workDir, true);
+            }
+            catch
+            {
+                // best effort
+            }
+        }
+    }
     private sealed class FrameState
     {
         public TimeSpan Duration { get; init; }

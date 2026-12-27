@@ -670,6 +670,17 @@
                                 <TextBlock HorizontalAlignment="Center" FontSize="{StaticResource TypeSmall}" Foreground="#0B0B0D" Text="保存这一刻" />
                             </Button>
                             <Button
+                                x:Name="GenerateLosslessClipButton"
+                                Width="104"
+                                Height="32"
+                                Padding="0"
+                                Click="GenerateLosslessClipButton_Click"
+                                CornerRadius="16"
+                                Style="{StaticResource GhostButtonStyle}"
+                                ToolTipService.ToolTip="视频不变，音轨为 FLAC 无损 (MKV，体积更大)">
+                                <TextBlock HorizontalAlignment="Center" FontSize="{StaticResource TypeSmall}" Foreground="{StaticResource TextSecondaryBrush}" Text="无损 MKV" />
+                            </Button>
+                            <Button
                                 x:Name="ExitStudioButton"
                                 Width="70"
                                 Height="32"

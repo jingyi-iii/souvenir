@@ -21,7 +21,7 @@ Playlist:
 - **Playback controls** — play / pause, previous, next, sequential playback, shuffle
 - **Playlist** — a slide-out list with cover thumbnails and a white now-playing marker instead of row numbers; search appears once a folder has more than 12 tracks; click a row to switch, the current track scrolls into view
 - **It remembers** — the last folder, track and playback position come back on the next launch (paused), alongside the current EQ curve
-- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; pick a range, audition it with the single white play button and save a 1920×1080 MP4
+- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; pick a range, audition it with the single white play button and save a 1920×1080 MP4 — or `无损 MKV` for a lossless FLAC audio track
 - **Souvenir shelf** — every saved clip becomes a card on a wall inside the app: 16:9 thumbnail, the lyric line at its start, length and date. Click a card to replay it in-app with Souvenir's own transport bar; `回到这首歌` jumps back to that moment and `…` renames, reveals or deletes the card
 - **Listen mode** — double-click the cover (or press `F`): chrome fades away, the current lyric gets a size step and lines fade at the viewport edge; after three seconds of pointer stillness the cursor hides. Moving the mouse brings the controls back; `Esc` leaves
 - **Parametric EQ** — presets up front, a directly draggable six-band response curve, and type chips for peaking / low shelf / high shelf; applied to playback and clip export
@@ -81,17 +81,18 @@ The camera button in the title bar (or `Ctrl+S`) opens Studio for the current so
 - Two sliders set start / end (default: from where you are to 30 seconds later); clip length is limited to 3 seconds – 5 minutes
 - The single white play button auditions the chosen range (it is labelled `试听这一段` while Studio is open): pressing it jumps to the start and plays, pause/resume continues within the range, and it stops automatically at the clip end. The selected span is highlighted on the progress bar
 - `保存这一刻` renders a 1920×1080 MP4; progress takes over the length readout and a toast at the bottom offers to reveal the file in its folder
+- `无损 MKV` renders the same H.264 frames, then replaces the AAC track with a bit-exact FLAC track (libFLAC, original sample rate, 16- or 24-bit, 24-bit when the PEQ is engaged) and muxes both into a Matroska file with a small built-in writer — no ffmpeg required. The file is larger than the AAC version.
 - `返回` (or Esc) goes back to the player
 - The output includes the original audio for that range; lyrics advance along the LRC timeline with a 0.5 s scroll transition rendered frame by frame at 30 fps
 - Files are saved to `%USERPROFILE%\Videos\Souvenir`
 
-Rendering: each frame is drawn with GDI+ into a 1920×1080 PNG, then Windows `MediaComposition` muxes the image sequence and the trimmed audio into an MP4 — no ffmpeg required.
+Rendering: each frame is drawn with GDI+ into a 1920×1080 PNG, then Windows `MediaComposition` muxes the image sequence and the trimmed audio into an MP4 — no ffmpeg required. For a lossless clip that MP4 is read back for its H.264 samples and `avcC`, the audio is decoded again and encoded as FLAC with libFLAC, and `MkvWriter` writes both as keyframe-aligned Matroska Clusters with Cues.
 
 ![Clip frame](shots/clip.png)
 
 ## Souvenir shelf — the moments you kept
 
-The first button in the title bar (the library/books glyph) opens the shelf: the reason the app is called Souvenir. Every `保存这一刻` adds a card:
+The first button in the title bar (the library/books glyph) opens the shelf: the reason the app is called Souvenir. Every export — `保存这一刻` or `无损 MKV` — adds a card:
 
 ![Souvenir shelf](shots/souvenir.png)
 
@@ -173,6 +174,10 @@ Souvenir/
 ├─ MainWindow.xaml                UI layout
 ├─ MainWindow.xaml.cs             Playback, queue, lyrics scrolling, window behavior
 ├─ ClipExporter.cs                Frame-by-frame clip rendering + MediaComposition MP4 muxing
+├─ Services/FlacEncoder.cs        libFLAC P/Invoke stream encoder (float → FLAC frames)
+├─ Services/LosslessAudioSource.cs  Float audio segment (skip, optional PEQ) for lossless export
+├─ Services/Mp4VideoReader.cs     MP4 video sample tables → H.264 packets + avcC
+├─ Services/MkvWriter.cs          Minimal Matroska writer (H.264 + A_FLAC, clusters, cues)
 ├─ Services/AudioEngine.cs        NAudio playback: decode → PEQ → WASAPI
 ├─ Services/Peq.cs                RBJ biquads, PEQ processor, response curve, JSON store
 ├─ FolderPickerDialog.cs          In-app directory browser
@@ -184,6 +189,8 @@ Souvenir/
 ├─ Services/AppStateStore.cs      Remembers last folder, track and position
 ├─ Services/SouvenirStore.cs      Saved clips: shelf metadata + JSON store
 ├─ Assets/Souvenir.ico            App icon (wax seal)
+├─ Native/x64/FLAC.dll            libFLAC 1.5.0 shared library (BSD-3-Clause)
+├─ Native/libFLAC-COPYING.Xiph    libFLAC license (Xiph.Org BSD-like)
 ├─ demo/                          Three 52 s demo tracks (with cover art and embedded lyrics)
 ├─ tests/                         Tag parser tests and console probes
 ├─ tools/make_demo.py             Demo asset generator
@@ -220,3 +227,9 @@ This generates tagged MP3 / FLAC / M4A test files and checks title, artist, albu
 - There is no output limiter, so a large boost near full scale can clip
 - The first scan of a large folder parses tags on a background thread; the UI shows a hint but no progress bar
 - Crossing the standard/compact threshold (760×500 DIP) makes the cover size jump once instead of animating
+- Lossless MKV export expects the MediaComposition H.264 stream to have no B frames (it currently does not); a stream with composition offsets is rejected rather than muxed with the wrong timing
+- Lossless MKV only changes the audio: the video is still the same 1080p H.264 stream (about 7.9 Mbps)
+
+## Third-party
+
+- **libFLAC 1.5.0** — Xiph.Org Foundation, BSD-3-Clause. The unmodified upstream source was built as a shared library (`Native/x64/FLAC.dll`, static C runtime) and is used for the lossless FLAC track. The license text is in `Native/libFLAC-COPYING.Xiph`. https://xiph.org/flac/

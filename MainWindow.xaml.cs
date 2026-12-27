@@ -1295,6 +1295,7 @@ public sealed partial class MainWindow : Window
             ClipPreviewHint.Text = "先选一首歌";
             ClipPreviewHint.Visibility = Visibility.Visible;
             GenerateClipButton.IsEnabled = false;
+            GenerateLosslessClipButton.IsEnabled = false;
             return;
         }
 
@@ -1329,6 +1330,7 @@ public sealed partial class MainWindow : Window
 
         bool ready = total >= 5;
         GenerateClipButton.IsEnabled = ready;
+        GenerateLosslessClipButton.IsEnabled = ready;
         ClipPreviewHint.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         if (!ready) ClipPreviewHint.Text = "正在读取时长…";
         UpdateSeekClipMark();
@@ -1436,7 +1438,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void GenerateClipButton_Click(object sender, RoutedEventArgs e)
+    private async void GenerateClipButton_Click(object sender, RoutedEventArgs e) => await SaveClipAsync(lossless: false);
+
+    private async void GenerateLosslessClipButton_Click(object sender, RoutedEventArgs e) => await SaveClipAsync(lossless: true);
+
+    private async Task SaveClipAsync(bool lossless)
     {
         if (_current == null) return;
 
@@ -1456,18 +1462,22 @@ public sealed partial class MainWindow : Window
             Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Souvenir");
 
         GenerateClipButton.IsEnabled = false;
+        GenerateLosslessClipButton.IsEnabled = false;
         ClipSummary.Visibility = Visibility.Collapsed;
         ClipStatus.Visibility = Visibility.Visible;
-        ClipStatus.Text = "正在制作…";
+        ClipStatus.Text = lossless ? "正在制作无损版…" : "正在制作…";
 
         try
         {
-            string path = await ClipExporter.RenderAsync(
-                track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq);
+            string path = lossless
+                ? await ClipExporter.RenderLosslessAsync(
+                    track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq)
+                : await ClipExporter.RenderAsync(
+                    track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq);
             ClipStatus.Visibility = Visibility.Collapsed;
             ClipSummary.Visibility = Visibility.Visible;
             await AddSouvenirAsync(track, path, start.TotalSeconds, end.TotalSeconds);
-            ShowToast("已收进纪念品 · " + Path.GetFileName(path), path);
+            ShowToast((lossless ? "已收进纪念品（无损） · " : "已收进纪念品 · ") + Path.GetFileName(path), path);
         }
         catch (Exception ex)
         {
@@ -1476,6 +1486,7 @@ public sealed partial class MainWindow : Window
         finally
         {
             GenerateClipButton.IsEnabled = true;
+            GenerateLosslessClipButton.IsEnabled = true;
         }
     }
     // ------------------------------------------------------------------ shelf

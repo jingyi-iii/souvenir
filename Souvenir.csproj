@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <Content Include="Assets\Souvenir.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Native\x64\FLAC.dll" Link="FLAC.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Native\libFLAC-COPYING.Xiph" Link="libFLAC-COPYING.Xiph" CopyToOutputDirectory="PreserveNewest" />
     <Compile Remove="tests\**" />
     <Compile Remove="tools\**" />
     <None Remove="tests\**" />
