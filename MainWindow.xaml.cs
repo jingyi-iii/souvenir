@@ -630,11 +630,14 @@ public sealed partial class MainWindow : Window
             var backdrop = await CreateBitmapAsync(track.Cover, 24);
             if (version != _loadVersion) return;
 
+            // Clear opacity before swapping the image: assigning ImageSource while the
+            // old artwork is still at opacity 1 would show the new cover for one frame.
             CoverPlaceholder.Visibility = Visibility.Collapsed;
-            CoverBrush.ImageSource = cover;
             CoverArt.Opacity = 0;
+            CoverBrush.ImageSource = cover;
             FadeTo(CoverArt, 1, 480);
 
+            Backdrop.Opacity = 0;
             Backdrop.Source = backdrop;
             FadeTo(Backdrop, 0.40, 640);
         }
