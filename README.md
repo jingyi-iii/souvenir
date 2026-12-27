@@ -21,7 +21,7 @@ Playlist:
 - **Playback controls** — play / pause, previous, next, sequential playback, shuffle
 - **Playlist** — a slide-out list with cover thumbnails and a white now-playing marker instead of row numbers; search appears once a folder has more than 12 tracks; click a row to switch, the current track scrolls into view
 - **It remembers** — the last folder, track and playback position come back on the next launch (paused), alongside the current EQ curve
-- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; pick a range, audition it with the single white play button and save a 1920×1080 MP4 — or `无损 MKV` for a lossless FLAC audio track
+- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; pick a range, audition it with the single white play button, choose the export `音质` (标准 / 无损) and save a 1920×1080 clip
 - **Souvenir shelf** — every saved clip becomes a card on a wall inside the app: 16:9 thumbnail, the lyric line at its start, length and date. Click a card to replay it in-app with Souvenir's own transport bar; `回到这首歌` jumps back to that moment and `…` renames, reveals or deletes the card
 - **Listen mode** — double-click the cover (or press `F`): chrome fades away, the current lyric gets a size step and lines fade at the viewport edge; after three seconds of pointer stillness the cursor hides. Moving the mouse brings the controls back; `Esc` leaves
 - **Parametric EQ** — presets up front, a directly draggable six-band response curve, and type chips for peaking / low shelf / high shelf; applied to playback and clip export
@@ -80,8 +80,8 @@ The camera button in the title bar (or `Ctrl+S`) opens Studio for the current so
 - The preview is the real rendered frame (cover card + lyrics + highlighted line) and refreshes as soon as you change the start time
 - Two sliders set start / end (default: from where you are to 30 seconds later); clip length is limited to 3 seconds – 5 minutes
 - The single white play button auditions the chosen range (it is labelled `试听这一段` while Studio is open): pressing it jumps to the start and plays, pause/resume continues within the range, and it stops automatically at the clip end. The selected span is highlighted on the progress bar
-- `保存这一刻` renders a 1920×1080 MP4; progress takes over the length readout and a toast at the bottom offers to reveal the file in its folder
-- `无损 MKV` renders the same H.264 frames, then replaces the AAC track with a bit-exact FLAC track (libFLAC, original sample rate, 16- or 24-bit, 24-bit when the PEQ is engaged) and muxes both into a Matroska file with a small built-in writer — no ffmpeg required. The file is larger than the AAC version.
+- `保存这一刻` exports in the quality chosen by the small `音质` toggle next to the length: `标准` is a 1920×1080 MP4 (AAC 192 kbps); `无损` writes a Matroska `.mkv` whose H.264 frames are the same but whose audio is a bit-exact FLAC track (libFLAC, original sample rate, 16- or 24-bit, 24-bit when the PEQ is engaged) muxed by a small built-in writer — no ffmpeg required. The chosen quality is remembered across launches
+- progress takes over the length readout; the confirmation toast sits above the controls (so it no longer covers them) and offers to reveal the file in its folder
 - `返回` (or Esc) goes back to the player
 - The output includes the original audio for that range; lyrics advance along the LRC timeline with a 0.5 s scroll transition rendered frame by frame at 30 fps
 - Files are saved to `%USERPROFILE%\Videos\Souvenir`
@@ -92,13 +92,14 @@ Rendering: each frame is drawn with GDI+ into a 1920×1080 PNG, then Windows `Me
 
 ## Souvenir shelf — the moments you kept
 
-The first button in the title bar (the library/books glyph) opens the shelf: the reason the app is called Souvenir. Every export — `保存这一刻` or `无损 MKV` — adds a card:
+The first button in the title bar (the library/books glyph) opens the shelf: the reason the app is called Souvenir. Every export adds a card:
 
 ![Souvenir shelf](shots/souvenir.png)
 
 - the 16:9 thumbnail is the first frame of the clip, scaled down to 640×360
 - the featured line is the LRC line playing at the clip's start; below it sit the title, length and date
-- click a card to play the MP4 right in the app in Souvenir's own transport bar — thin progress line, white play button, 12px time (`返回纪念品` or Esc goes back; Space / ← / → work too)
+- cards are grouped by month (`2026 年 12 月 · 2 件`); lossless cards carry a `FLAC · 24-bit / 44.1 kHz` badge, repeated in the player header
+- click a card to play the clip (MP4 or MKV) right in the app in Souvenir's own transport bar — thin progress line, white play button, 12px time (`返回纪念品` or Esc goes back; Space / ← / → work too)
 - `回到这首歌` closes the shelf, loads the track and starts playing at the moment the clip begins; it falls back to title + artist matching for souvenirs saved before source paths were stored
 - `…` renames the card, reveals the clip in Explorer, or deletes the souvenir together with its clip and thumbnail
 - the empty shelf points you at Studio instead of showing a blank page

@@ -16,6 +16,13 @@ namespace Souvenir;
 /// Renders a short "focus clip" video: album art + scrolling lyrics for a chosen
 /// time range of the current track, muxed with the matching audio segment.
 /// </summary>
+internal sealed class LosslessClipResult
+{
+    public string Path { get; init; } = "";
+    public int SampleRate { get; init; }
+    public int BitsPerSample { get; init; }
+}
+
 internal static class ClipExporter
 {
     private const int FrameWidth = 1920;
@@ -138,7 +145,7 @@ internal static class ClipExporter
     /// Renders the same H.264 video to a temporary MP4, then replaces its AAC track with a
     /// lossless FLAC track (libFLAC) and re-muxes video + audio into a Matroska .mkv file.
     /// </summary>
-    public static async Task<string> RenderLosslessAsync(
+    public static async Task<LosslessClipResult> RenderLosslessAsync(
         Track track,
         TimeSpan totalDuration,
         TimeSpan start,
@@ -183,7 +190,12 @@ internal static class ClipExporter
                 audio.Flac, audio.SampleRate, audio.Channels, audio.BitsPerSample,
                 video.DurationMs, track.Title, track.Artist));
 
-            return outputPath;
+            return new LosslessClipResult
+            {
+                Path = outputPath,
+                SampleRate = audio.SampleRate,
+                BitsPerSample = audio.BitsPerSample,
+            };
         }
         finally
         {

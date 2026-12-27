@@ -83,12 +83,14 @@ public sealed partial class MainWindow : Window
     private string? _toastPath;
     private bool _shelfOpen;
     private bool _shelfPlayerOpen;
+    private bool _losslessExport;
     private bool _shelfSeeking;
     private bool _listenMode;
     private bool _listenChromeVisible = true;
     private bool _listenCursorHidden;
     private DispatcherTimer? _listenIdleTimer;
     private List<SouvenirItem> _souvenirs = new();
+    private Microsoft.UI.Xaml.Data.CollectionViewSource? _shelfViewSource;
 
     public string? InitialPath { get; set; }
 
@@ -101,6 +103,7 @@ public sealed partial class MainWindow : Window
         ConfigureWindow();
 
         _peq = PeqStore.Load();
+        _losslessExport = AppStateStore.Load().LosslessExport;
         _engine.PlaybackEnded += (_, _) => DispatcherQueue.TryEnqueue(Next);
         _engine.StateChanged += (_, _) => DispatcherQueue.TryEnqueue(UpdatePlayGlyph);
         _engine.Failed += (_, message) => DispatcherQueue.TryEnqueue(() => HandleMediaFailed(message));
@@ -142,6 +145,7 @@ public sealed partial class MainWindow : Window
         UpdateShuffleUi();
         UpdatePlayGlyph();
         SetTransportEnabled(false);
+        UpdateQualityUi();
     }
 
     // ------------------------------------------------------------------ window
@@ -298,6 +302,11 @@ public sealed partial class MainWindow : Window
                 studioWidth = Math.Max(120, studioWidth);
                 StudioPreviewBorder.Width = studioWidth;
                 StudioPreviewBorder.Height = studioWidth * 9.0 / 16.0;
+                ToastBar.Margin = new Thickness(0, 0, 0, Math.Max(18, controlsHeight + 28));
+            }
+            else
+            {
+                ToastBar.Margin = new Thickness(0, 0, 0, 18);
             }
         }
         finally
@@ -1299,7 +1308,6 @@ public sealed partial class MainWindow : Window
             ClipPreviewHint.Text = "先选一首歌";
             ClipPreviewHint.Visibility = Visibility.Visible;
             GenerateClipButton.IsEnabled = false;
-            GenerateLosslessClipButton.IsEnabled = false;
             return;
         }
 
@@ -1334,7 +1342,6 @@ public sealed partial class MainWindow : Window
 
         bool ready = total >= 5;
         GenerateClipButton.IsEnabled = ready;
-        GenerateLosslessClipButton.IsEnabled = ready;
         ClipPreviewHint.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         if (!ready) ClipPreviewHint.Text = "正在读取时长…";
         UpdateSeekClipMark();
@@ -1442,9 +1449,29 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void GenerateClipButton_Click(object sender, RoutedEventArgs e) => await SaveClipAsync(lossless: false);
+    private async void GenerateClipButton_Click(object sender, RoutedEventArgs e) => await SaveClipAsync(lossless: _losslessExport);
 
-    private async void GenerateLosslessClipButton_Click(object sender, RoutedEventArgs e) => await SaveClipAsync(lossless: true);
+    private void QualityButton_Click(object sender, RoutedEventArgs e)
+    {
+        _losslessExport = ReferenceEquals(sender, LosslessQualityButton);
+        UpdateQualityUi();
+        SaveState();
+    }
+
+    private void UpdateQualityUi()
+    {
+        StyleQualityButton(StandardQualityButton, StandardQualityLabel, !_losslessExport);
+        StyleQualityButton(LosslessQualityButton, LosslessQualityLabel, _losslessExport);
+    }
+
+    private static void StyleQualityButton(Button button, TextBlock label, bool active)
+    {
+        button.Background = new SolidColorBrush(active ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
+        label.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
+    }
+
+    private static string FormatSampleRate(int sampleRate) =>
+        sampleRate % 1000 == 0 ? $"{sampleRate / 1000} kHz" : $"{sampleRate / 1000.0:0.0#} kHz";
 
     private async Task SaveClipAsync(bool lossless)
     {
@@ -1466,21 +1493,31 @@ public sealed partial class MainWindow : Window
             Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Souvenir");
 
         GenerateClipButton.IsEnabled = false;
-        GenerateLosslessClipButton.IsEnabled = false;
         ClipSummary.Visibility = Visibility.Collapsed;
         ClipStatus.Visibility = Visibility.Visible;
         ClipStatus.Text = lossless ? "正在制作无损版…" : "正在制作…";
 
         try
         {
-            string path = lossless
-                ? await ClipExporter.RenderLosslessAsync(
-                    track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq)
-                : await ClipExporter.RenderAsync(
+            string path;
+            string audioQuality = "";
+
+            if (lossless)
+            {
+                var result = await ClipExporter.RenderLosslessAsync(
                     track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq);
+                path = result.Path;
+                audioQuality = $"FLAC · {result.BitsPerSample}-bit / {FormatSampleRate(result.SampleRate)}";
+            }
+            else
+            {
+                path = await ClipExporter.RenderAsync(
+                    track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq);
+            }
+
             ClipStatus.Visibility = Visibility.Collapsed;
             ClipSummary.Visibility = Visibility.Visible;
-            await AddSouvenirAsync(track, path, start.TotalSeconds, end.TotalSeconds);
+            await AddSouvenirAsync(track, path, start.TotalSeconds, end.TotalSeconds, audioQuality);
             ShowToast((lossless ? "已收进纪念品（无损） · " : "已收进纪念品 · ") + Path.GetFileName(path), path);
         }
         catch (Exception ex)
@@ -1490,7 +1527,6 @@ public sealed partial class MainWindow : Window
         finally
         {
             GenerateClipButton.IsEnabled = true;
-            GenerateLosslessClipButton.IsEnabled = true;
         }
     }
     // ------------------------------------------------------------------ shelf
@@ -1516,7 +1552,9 @@ public sealed partial class MainWindow : Window
         ContentGrid.Visibility = Visibility.Collapsed;
         StudioLayer.Visibility = Visibility.Collapsed;
         TransportPanel.Visibility = Visibility.Collapsed;
+        ShelfLayer.Opacity = 0;
         ShelfLayer.Visibility = Visibility.Visible;
+        FadeTo(ShelfLayer, 1, 220);
         ShelfButton.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
         ApplyLayout();
         _ = RefreshShelfAsync();
@@ -1532,6 +1570,8 @@ public sealed partial class MainWindow : Window
         ShelfButton.Background = new SolidColorBrush(Colors.Transparent);
         TransportPanel.Visibility = Visibility.Visible;
         ContentGrid.Visibility = Visibility.Visible;
+        ContentGrid.Opacity = 0;
+        FadeTo(ContentGrid, 1, 200);
         ApplyLayout();
     }
 
@@ -1570,14 +1610,36 @@ public sealed partial class MainWindow : Window
 
             if (!_shelfOpen) return;
 
-            ShelfGrid.ItemsSource = null;
-            ShelfGrid.ItemsSource = _souvenirs;
+            var groups = new List<SouvenirGroup>();
+            foreach (var group in _souvenirs.GroupBy(i => (i.CreatedAt.LocalDateTime.Year, i.CreatedAt.LocalDateTime.Month)))
+            {
+                groups.Add(new SouvenirGroup($"{group.Key.Year} 年 {group.Key.Month} 月", group));
+            }
+
+            var viewSource = new Microsoft.UI.Xaml.Data.CollectionViewSource
+            {
+                IsSourceGrouped = true,
+                Source = groups,
+            };
+            _shelfViewSource = viewSource;
+            ShelfGrid.ItemsSource = viewSource.View;
 
             bool empty = _souvenirs.Count == 0;
             ShelfGrid.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
             ShelfEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
             ShelfEmptyStudioButton.IsEnabled = _current != null;
-            ShelfSubtitle.Text = empty ? "把这一刻，收作纪念。" : $"{_souvenirs.Count} 段时光，收在你自己的墙上。";
+
+            var today = DateTime.Now;
+            bool onThisDay = _souvenirs.Any(i =>
+            {
+                var d = i.CreatedAt.LocalDateTime;
+                return d.Year == today.Year - 1 && d.Month == today.Month && d.Day == today.Day;
+            });
+            ShelfSubtitle.Text = empty
+                ? "把这一刻，收作纪念。"
+                : onThisDay
+                    ? $"{_souvenirs.Count} 段时光 · 去年的今天，你也曾留下一刻。"
+                    : $"{_souvenirs.Count} 段时光，收在你自己的墙上。";
         }
         catch
         {
@@ -1600,7 +1662,8 @@ public sealed partial class MainWindow : Window
             if (_engine.IsPlaying) _engine.Pause();
 
             var file = await StorageFile.GetFileFromPathAsync(item.FilePath);
-            ShelfPlayerTitle.Text = $"{item.Title} · {item.LengthText}";
+            ShelfPlayerTitle.Text = $"{item.Title} · {item.LengthText}" +
+                (string.IsNullOrEmpty(item.AudioQualityText) ? "" : $" · {item.AudioQualityText}");
             ShelfPlayerRevealButton.Tag = item.FilePath;
             ShelfPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
             ShelfPlayerLayer.Visibility = Visibility.Visible;
@@ -1916,7 +1979,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task AddSouvenirAsync(Track track, string clipPath, double start, double end)
+    private async Task AddSouvenirAsync(Track track, string clipPath, double start, double end, string audioQuality = "")
     {
         try
         {
@@ -1944,6 +2007,7 @@ public sealed partial class MainWindow : Window
                 Title = track.Title,
                 Artist = track.Artist,
                 LyricLine = LyricLineAt(track, start),
+                AudioQualityText = audioQuality,
                 StartSeconds = start,
                 EndSeconds = end,
                 CreatedAt = DateTimeOffset.Now,
@@ -2013,7 +2077,9 @@ public sealed partial class MainWindow : Window
 
         _studioOpen = true;
         ContentGrid.Visibility = Visibility.Collapsed;
+        StudioLayer.Opacity = 0;
         StudioLayer.Visibility = Visibility.Visible;
+        FadeTo(StudioLayer, 1, 220);
         UpdateStudioTransport();
         ApplyLayout();
 
@@ -2031,6 +2097,8 @@ public sealed partial class MainWindow : Window
         _clipTrack = null;
         StudioLayer.Visibility = Visibility.Collapsed;
         ContentGrid.Visibility = Visibility.Visible;
+        ContentGrid.Opacity = 0;
+        FadeTo(ContentGrid, 1, 200);
         UpdateStudioTransport();
         UpdateSeekClipMark();
         ApplyLayout();
@@ -2397,6 +2465,7 @@ public sealed partial class MainWindow : Window
             LastFolder = _lastFolder,
             LastTrackPath = _current?.FilePath,
             PositionSeconds = _engine.Position.TotalSeconds,
+            LosslessExport = _losslessExport,
         });
     }
 

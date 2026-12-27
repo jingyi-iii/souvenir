@@ -8,6 +8,7 @@ public sealed class AppState
     public string? LastFolder { get; set; }
     public string? LastTrackPath { get; set; }
     public double PositionSeconds { get; set; }
+    public bool LosslessExport { get; set; }
 }
 
 public static class AppStateStore

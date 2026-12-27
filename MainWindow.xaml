@@ -646,16 +646,44 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <Grid VerticalAlignment="Center">
-                            <TextBlock x:Name="ClipSummary" FontSize="{StaticResource TypeSmall}" Foreground="{StaticResource TextSecondaryBrush}" Text="" />
-                            <TextBlock
-                                x:Name="ClipStatus"
-                                FontSize="{StaticResource TypeSmall}"
-                                Foreground="{StaticResource TextSecondaryBrush}"
-                                Text=""
-                                TextTrimming="CharacterEllipsis"
-                                Visibility="Collapsed" />
-                        </Grid>
+                        <StackPanel VerticalAlignment="Center" Orientation="Horizontal" Spacing="14">
+                            <Grid VerticalAlignment="Center">
+                                <TextBlock x:Name="ClipSummary" FontSize="{StaticResource TypeSmall}" Foreground="{StaticResource TextSecondaryBrush}" Text="" />
+                                <TextBlock
+                                    x:Name="ClipStatus"
+                                    FontSize="{StaticResource TypeSmall}"
+                                    Foreground="{StaticResource TextSecondaryBrush}"
+                                    Text=""
+                                    TextTrimming="CharacterEllipsis"
+                                    Visibility="Collapsed" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock VerticalAlignment="Center" FontSize="{StaticResource TypeCaption}" Foreground="{StaticResource TextTertiaryBrush}" Text="音质" />
+                                <Button
+                                    x:Name="StandardQualityButton"
+                                    Width="44"
+                                    Height="26"
+                                    Padding="0"
+                                    Margin="4,0,0,0"
+                                    Click="QualityButton_Click"
+                                    CornerRadius="13"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    ToolTipService.ToolTip="标准：MP4 / AAC 192 kbps，体积小，适合分享">
+                                    <TextBlock x:Name="StandardQualityLabel" FontSize="{StaticResource TypeCaption}" Text="标准" />
+                                </Button>
+                                <Button
+                                    x:Name="LosslessQualityButton"
+                                    Width="44"
+                                    Height="26"
+                                    Padding="0"
+                                    Click="QualityButton_Click"
+                                    CornerRadius="13"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    ToolTipService.ToolTip="无损：MKV / FLAC 原始音质（原采样率与位深），体积更大">
+                                    <TextBlock x:Name="LosslessQualityLabel" FontSize="{StaticResource TypeCaption}" Text="无损" />
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                             <Button
@@ -668,17 +696,6 @@
                                 CornerRadius="16"
                                 Style="{StaticResource GhostButtonStyle}">
                                 <TextBlock HorizontalAlignment="Center" FontSize="{StaticResource TypeSmall}" Foreground="#0B0B0D" Text="保存这一刻" />
-                            </Button>
-                            <Button
-                                x:Name="GenerateLosslessClipButton"
-                                Width="104"
-                                Height="32"
-                                Padding="0"
-                                Click="GenerateLosslessClipButton_Click"
-                                CornerRadius="16"
-                                Style="{StaticResource GhostButtonStyle}"
-                                ToolTipService.ToolTip="视频不变，音轨为 FLAC 无损 (MKV，体积更大)">
-                                <TextBlock HorizontalAlignment="Center" FontSize="{StaticResource TypeSmall}" Foreground="{StaticResource TextSecondaryBrush}" Text="无损 MKV" />
                             </Button>
                             <Button
                                 x:Name="ExitStudioButton"
@@ -763,6 +780,18 @@
                             <Setter Property="VerticalContentAlignment" Value="Stretch" />
                         </Style>
                     </GridView.ItemContainerStyle>
+                    <GridView.GroupStyle>
+                        <GroupStyle HidesIfEmpty="False">
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,14,0,8" Orientation="Horizontal" Spacing="8">
+                                        <TextBlock FontSize="{StaticResource TypeBody}" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" Text="{Binding Name}" />
+                                        <TextBlock VerticalAlignment="Bottom" FontSize="{StaticResource TypeCaption}" Foreground="{StaticResource TextTertiaryBrush}" Text="{Binding CountText}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </GridView.GroupStyle>
                     <GridView.ItemTemplate>
                         <DataTemplate>
                             <Grid Width="296">
@@ -775,6 +804,16 @@
                                 <Border Height="166" Background="#121216" CornerRadius="10">
                                     <Grid>
                                         <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                        <Border
+                                            Margin="8,8,0,0"
+                                            Padding="6,3"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Top"
+                                            Background="#B3000000"
+                                            CornerRadius="5"
+                                            Visibility="{Binding QualityVisibility}">
+                                            <TextBlock FontSize="{StaticResource TypeCaption}" Foreground="{StaticResource TextPrimaryBrush}" Text="{Binding AudioQualityText}" />
+                                        </Border>
                                         <Border
                                             Margin="0,0,8,8"
                                             Padding="7,3"

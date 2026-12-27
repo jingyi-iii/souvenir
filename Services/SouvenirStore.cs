@@ -1,5 +1,7 @@
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 
 namespace Souvenir.Services;
@@ -17,11 +19,15 @@ public sealed class SouvenirItem
     public string Title { get; set; } = "";
     public string Artist { get; set; } = "";
     public string LyricLine { get; set; } = "";
+    public string AudioQualityText { get; set; } = "";
     public double StartSeconds { get; set; }
     public double EndSeconds { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
     [JsonIgnore] public ImageSource? Thumbnail { get; set; }
+
+    [JsonIgnore] public Visibility QualityVisibility =>
+        string.IsNullOrEmpty(AudioQualityText) ? Visibility.Collapsed : Visibility.Visible;
 
     [JsonIgnore] public string CaptionText => string.IsNullOrWhiteSpace(LyricLine) ? Title : LyricLine;
 
@@ -98,4 +104,17 @@ public static class SouvenirStore
             // keeping the shelf is best effort
         }
     }
+}
+
+/// <summary>A month bucket on the souvenir shelf, shown as a sticky group header.</summary>
+public sealed class SouvenirGroup : ObservableCollection<SouvenirItem>
+{
+    public SouvenirGroup(string name, IEnumerable<SouvenirItem> items) : base(items)
+    {
+        Name = name;
+    }
+
+    public string Name { get; }
+
+    public string CountText => $"{Count} 件";
 }
