@@ -291,7 +291,7 @@ internal static class ClipExporter
 
         using var watermarkFont = new Font("Microsoft YaHei UI", 20, FontStyle.Bold, GraphicsUnit.Pixel);
         using var watermarkBrush = new SolidBrush(Color.FromArgb(110, 255, 255, 255));
-        g.DrawString("SOUVENIR", watermarkFont, watermarkBrush, 142, 72, SpacedFormat());
+        g.DrawString("SOUVENIR MUSIC", watermarkFont, watermarkBrush, 142, 72, SpacedFormat());
 
         return bitmap;
     }
