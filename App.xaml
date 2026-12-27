@@ -23,6 +23,16 @@
             <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#FF0B0B0D" />
             <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#FF0B0B0D" />
             <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#FF0B0B0D" />
+
+            <!--  The whole type system: three whites, four text sizes.  -->
+            <SolidColorBrush x:Key="TextPrimaryBrush" Color="#EBFFFFFF" />
+            <SolidColorBrush x:Key="TextSecondaryBrush" Color="#99FFFFFF" />
+            <SolidColorBrush x:Key="TextTertiaryBrush" Color="#61FFFFFF" />
+            <x:Double x:Key="TypeCaption">11</x:Double>
+            <x:Double x:Key="TypeSmall">12</x:Double>
+            <x:Double x:Key="TypeBody">13</x:Double>
+            <x:Double x:Key="TypeDisplay">24</x:Double>
+
             <Style x:Key="DialogPrimaryButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="#FFFFFFFF" />
                 <Setter Property="Foreground" Value="#0B0B0D" />

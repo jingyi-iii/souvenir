@@ -243,6 +243,27 @@ internal static class ClipExporter
         return stream.ToArray();
     }
 
+    /// <summary>Renders a still and scales it down for the souvenir shelf's 16:9 thumbnail.</summary>
+    public static byte[] RenderThumbnail(Track track, TimeSpan at, int width = 640)
+    {
+        byte[] png = RenderStill(track, at);
+        using var source = new MemoryStream(png);
+        using var full = new Bitmap(source);
+        int height = Math.Max(1, (int)Math.Round(width * (double)full.Height / full.Width));
+        using var thumb = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(thumb))
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(full, new Rectangle(0, 0, width, height));
+        }
+
+        using var output = new MemoryStream();
+        thumb.Save(output, ImageFormat.Png);
+        return output.ToArray();
+    }
+
     private static void RenderFrame(Track track, Image? cover, List<FrameState> states, int index, string path)
     {
         using var bitmap = DrawFrame(track, cover, states, index);

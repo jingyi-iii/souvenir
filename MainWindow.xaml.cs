@@ -17,6 +17,8 @@ using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Graphics;
+using Windows.Media.Core;
+using Windows.Media.Playback;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.System;
@@ -79,6 +81,9 @@ public sealed partial class MainWindow : Window
     private int _stateTickCounter;
     private DispatcherTimer? _toastTimer;
     private string? _toastPath;
+    private bool _shelfOpen;
+    private bool _shelfPlayerOpen;
+    private List<SouvenirItem> _souvenirs = new();
 
     public string? InitialPath { get; set; }
 
@@ -133,6 +138,15 @@ public sealed partial class MainWindow : Window
         if (scale <= 0) scale = 1;
 
         var appWindow = AppWindow;
+        try
+        {
+            appWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Souvenir.ico"));
+        }
+        catch
+        {
+            // the executable icon still applies if the loose file is missing
+        }
+
         var area = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Primary);
 
         int width = (int)Math.Min(1180 * scale, area.WorkArea.Width * 0.94);
@@ -252,6 +266,7 @@ public sealed partial class MainWindow : Window
 
             PlaylistPanel.Width = width < 760 ? width : Math.Clamp(width * 0.42, 320, 380);
 
+            ShelfLayer.Padding = new Thickness(padH, 6, padH, 8);
             StudioLayer.Padding = new Thickness(padH, 4, padH, 8);
             if (_studioOpen)
             {
@@ -382,6 +397,8 @@ public sealed partial class MainWindow : Window
 
     private async Task LoadTracksAsync(List<string> files, string? resumeTrackPath = null, double resumeSeconds = 0)
     {
+        if (_shelfOpen) ExitShelf();
+
         ShowHint($"正在读取 {files.Count} 首歌曲的信息…");
 
         var parsed = await Task.Run(() => files.Select(TagReader.Read).ToList());
@@ -693,12 +710,49 @@ public sealed partial class MainWindow : Window
         {
             _engine.Pause();
         }
+        else if (_studioOpen)
+        {
+            // In Studio the one white button is the audition: the first press starts
+            // at the clip start, later presses resume. There is no second 试听 button.
+            if (_clipPreviewing)
+            {
+                _engine.Play();
+            }
+            else
+            {
+                StartClipPreview();
+            }
+        }
         else
         {
             _engine.Play();
         }
 
         UpdatePlayGlyph();
+    }
+
+    private void StartClipPreview()
+    {
+        if (_current == null) return;
+        if (_engine.Duration.TotalSeconds < 5) return;
+
+        _engine.Position = TimeSpan.FromSeconds(_clipStart);
+        _engine.Play();
+        _clipPreviewing = true;
+    }
+
+    private void UpdateStudioTransport()
+    {
+        if (_studioOpen)
+        {
+            AutomationProperties.SetName(PlayButton, "试听这一段");
+            ToolTipService.SetToolTip(PlayButton, "试听这一段 (空格)");
+        }
+        else
+        {
+            AutomationProperties.SetName(PlayButton, "播放或暂停");
+            ToolTipService.SetToolTip(PlayButton, "播放 / 暂停 (空格)");
+        }
     }
 
     private void Next()
@@ -748,7 +802,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateShuffleUi()
     {
-        ShuffleIcon.Foreground = new SolidColorBrush(_shuffle ? Colors.White : Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+        ShuffleIcon.Foreground = new SolidColorBrush(_shuffle ? Colors.White : Color.FromArgb(0x61, 0xFF, 0xFF, 0xFF));
         ShuffleButton.Background = new SolidColorBrush(_shuffle ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
     }
 
@@ -865,6 +919,7 @@ public sealed partial class MainWindow : Window
 
     private void TogglePlaylist()
     {
+        if (_shelfOpen) ExitShelf();
         if (_studioOpen) ExitStudio();
 
         if (_playlistOpen) ClosePlaylist();
@@ -881,7 +936,14 @@ public sealed partial class MainWindow : Window
         PlaylistIcon.Foreground = new SolidColorBrush(Colors.White);
 
         SetPanelTab(_panelTab);
+        DrawerScrim.Visibility = Visibility.Visible;
+        DrawerScrim.Opacity = 0;
         AnimatePlaylist(true);
+    }
+
+    private void DrawerScrim_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (_playlistOpen) ClosePlaylist();
     }
 
     private void ClosePlaylist()
@@ -889,7 +951,7 @@ public sealed partial class MainWindow : Window
         _playlistOpen = false;
         StopClipPreview(false);
         PlaylistButton.Background = new SolidColorBrush(Colors.Transparent);
-        PlaylistIcon.Foreground = new SolidColorBrush(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF));
+        PlaylistIcon.Foreground = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
         AnimatePlaylist(false);
     }
 
@@ -963,6 +1025,17 @@ public sealed partial class MainWindow : Window
         Storyboard.SetTargetProperty(slide, "X");
         storyboard.Children.Add(slide);
 
+        var dim = new DoubleAnimation
+        {
+            From = open ? 0 : 1,
+            To = open ? 1 : 0,
+            Duration = new Duration(TimeSpan.FromMilliseconds(open ? 220 : 130)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        Storyboard.SetTarget(dim, DrawerScrim);
+        Storyboard.SetTargetProperty(dim, "Opacity");
+        storyboard.Children.Add(dim);
+
         if (!open)
         {
             storyboard.Completed += (_, _) =>
@@ -970,6 +1043,7 @@ public sealed partial class MainWindow : Window
                 if (!_playlistOpen)
                 {
                     PlaylistPanel.Visibility = Visibility.Collapsed;
+                    DrawerScrim.Visibility = Visibility.Collapsed;
                 }
             };
         }
@@ -1020,7 +1094,7 @@ public sealed partial class MainWindow : Window
     private static void StylePanelTab(Button button, TextBlock label, bool active)
     {
         button.Background = new SolidColorBrush(active ? Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
-        label.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+        label.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
     }
 
     private void RefreshClipTab(bool resetRange = false)
@@ -1031,7 +1105,6 @@ public sealed partial class MainWindow : Window
             ClipPreviewHint.Text = "先选一首歌";
             ClipPreviewHint.Visibility = Visibility.Visible;
             GenerateClipButton.IsEnabled = false;
-            PreviewClipButton.IsEnabled = false;
             return;
         }
 
@@ -1066,10 +1139,8 @@ public sealed partial class MainWindow : Window
 
         bool ready = total >= 5;
         GenerateClipButton.IsEnabled = ready;
-        PreviewClipButton.IsEnabled = ready;
         ClipPreviewHint.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         if (!ready) ClipPreviewHint.Text = "正在读取时长…";
-        if (!_clipPreviewing) PreviewClipLabel.Text = "试听";
         UpdateSeekClipMark();
 
         if (ready) _ = RenderClipThumbnailAsync();
@@ -1163,32 +1234,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void PreviewClipButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_clipPreviewing)
-        {
-            StopClipPreview(true);
-            return;
-        }
-
-        if (_current == null) return;
-
-        if (_engine.Duration.TotalSeconds < 1) return;
-
-        _engine.Position = TimeSpan.FromSeconds(_clipStart);
-        _engine.Play();
-        _clipPreviewing = true;
-        PreviewClipLabel.Text = "停止";
-        PreviewClipButton.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
-    }
-
     private void StopClipPreview(bool pause)
     {
         if (!_clipPreviewing) return;
 
         _clipPreviewing = false;
-        PreviewClipLabel.Text = "试听";
-        PreviewClipButton.Background = new SolidColorBrush(Colors.Transparent);
 
         if (pause && _engine.IsPlaying)
         {
@@ -1216,7 +1266,6 @@ public sealed partial class MainWindow : Window
             Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Souvenir");
 
         GenerateClipButton.IsEnabled = false;
-        PreviewClipButton.IsEnabled = false;
         ClipSummary.Visibility = Visibility.Collapsed;
         ClipStatus.Visibility = Visibility.Visible;
         ClipStatus.Text = "正在制作…";
@@ -1227,7 +1276,8 @@ public sealed partial class MainWindow : Window
                 track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq);
             ClipStatus.Visibility = Visibility.Collapsed;
             ClipSummary.Visibility = Visibility.Visible;
-            ShowToast("已保存 · " + Path.GetFileName(path), path);
+            await AddSouvenirAsync(track, path, start.TotalSeconds, end.TotalSeconds);
+            ShowToast("已收进纪念品 · " + Path.GetFileName(path), path);
         }
         catch (Exception ex)
         {
@@ -1236,7 +1286,254 @@ public sealed partial class MainWindow : Window
         finally
         {
             GenerateClipButton.IsEnabled = true;
-            PreviewClipButton.IsEnabled = true;
+        }
+    }
+    // ------------------------------------------------------------------ shelf
+
+    private void ShelfButton_Click(object sender, RoutedEventArgs e) => ToggleShelf();
+
+    private void ToggleShelf()
+    {
+        if (_shelfOpen) ExitShelf();
+        else EnterShelf();
+    }
+
+    private void EnterShelf()
+    {
+        if (_shelfOpen) return;
+
+        if (_studioOpen) ExitStudio();
+        if (_playlistOpen) ClosePlaylist();
+
+        _shelfOpen = true;
+        ContentGrid.Visibility = Visibility.Collapsed;
+        StudioLayer.Visibility = Visibility.Collapsed;
+        TransportPanel.Visibility = Visibility.Collapsed;
+        ShelfLayer.Visibility = Visibility.Visible;
+        ShelfButton.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+        ApplyLayout();
+        _ = RefreshShelfAsync();
+    }
+
+    private void ExitShelf()
+    {
+        if (!_shelfOpen) return;
+
+        CloseShelfPlayer();
+        _shelfOpen = false;
+        ShelfLayer.Visibility = Visibility.Collapsed;
+        ShelfButton.Background = new SolidColorBrush(Colors.Transparent);
+        TransportPanel.Visibility = Visibility.Visible;
+        ContentGrid.Visibility = Visibility.Visible;
+        ApplyLayout();
+    }
+
+    private void ExitShelfButton_Click(object sender, RoutedEventArgs e) => ExitShelf();
+
+    private void ShelfEmptyStudioButton_Click(object sender, RoutedEventArgs e)
+    {
+        ExitShelf();
+        EnterStudio();
+    }
+
+    private async Task RefreshShelfAsync()
+    {
+        try
+        {
+            _souvenirs = SouvenirStore.Load();
+            if (!_shelfOpen) return;
+
+            foreach (var item in _souvenirs)
+            {
+                if (item.Thumbnail != null || string.IsNullOrEmpty(item.ThumbnailPath)) continue;
+                if (!File.Exists(item.ThumbnailPath)) continue;
+
+                try
+                {
+                    var bitmap = new BitmapImage();
+                    using var stream = File.OpenRead(item.ThumbnailPath);
+                    await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+                    item.Thumbnail = bitmap;
+                }
+                catch
+                {
+                    // leave the card without a picture rather than fail the shelf
+                }
+            }
+
+            if (!_shelfOpen) return;
+
+            ShelfGrid.ItemsSource = null;
+            ShelfGrid.ItemsSource = _souvenirs;
+
+            bool empty = _souvenirs.Count == 0;
+            ShelfGrid.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+            ShelfEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+            ShelfEmptyStudioButton.IsEnabled = _current != null;
+            ShelfSubtitle.Text = empty ? "把这一刻，收作纪念。" : $"{_souvenirs.Count} 段时光，收在你自己的墙上。";
+        }
+        catch
+        {
+            // a broken shelf must never break the player
+        }
+    }
+
+    private async void ShelfGrid_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not SouvenirItem item) return;
+
+        if (!File.Exists(item.FilePath))
+        {
+            ShowToast("找不到这个纪念品的视频文件。");
+            return;
+        }
+
+        try
+        {
+            if (_engine.IsPlaying) _engine.Pause();
+
+            var file = await StorageFile.GetFileFromPathAsync(item.FilePath);
+            ShelfPlayerTitle.Text = $"{item.Title} · {item.LengthText}";
+            ShelfPlayerRevealButton.Tag = item.FilePath;
+            ShelfPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
+            ShelfPlayerLayer.Visibility = Visibility.Visible;
+            _shelfPlayerOpen = true;
+        }
+        catch (Exception ex)
+        {
+            ShowToast("无法播放这个纪念品：" + ex.Message);
+        }
+    }
+
+    private void ShelfPlayerBack_Click(object sender, RoutedEventArgs e) => CloseShelfPlayer();
+
+    private void CloseShelfPlayer()
+    {
+        if (!_shelfPlayerOpen) return;
+
+        _shelfPlayerOpen = false;
+        try
+        {
+            ShelfPlayerElement.MediaPlayer?.Pause();
+        }
+        catch
+        {
+            // ignore
+        }
+        ShelfPlayerElement.Source = null;
+        ShelfPlayerLayer.Visibility = Visibility.Collapsed;
+    }
+
+    private void ToggleShelfVideo()
+    {
+        var player = ShelfPlayerElement.MediaPlayer;
+        if (player == null) return;
+
+        if (player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+        {
+            player.Pause();
+        }
+        else
+        {
+            player.Play();
+        }
+    }
+
+    private void ShelfPlayerReveal_Click(object sender, RoutedEventArgs e)
+    {
+        if (ShelfPlayerRevealButton.Tag is string path) RevealInExplorer(path);
+    }
+
+    private static void RevealInExplorer(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        }
+        catch
+        {
+            // explorer is best effort
+        }
+    }
+
+    private async Task AddSouvenirAsync(Track track, string clipPath, double start, double end)
+    {
+        try
+        {
+            string id = Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(SouvenirStore.ThumbnailDirectory);
+            string thumbnailPath = Path.Combine(SouvenirStore.ThumbnailDirectory, id + ".png");
+
+            byte[]? thumbnail = null;
+            try
+            {
+                thumbnail = await Task.Run(() => ClipExporter.RenderThumbnail(track, TimeSpan.FromSeconds(start)));
+                File.WriteAllBytes(thumbnailPath, thumbnail);
+            }
+            catch
+            {
+                thumbnailPath = "";
+            }
+
+            var item = new SouvenirItem
+            {
+                Id = id,
+                FilePath = clipPath,
+                ThumbnailPath = thumbnailPath,
+                Title = track.Title,
+                Artist = track.Artist,
+                LyricLine = LyricLineAt(track, start),
+                StartSeconds = start,
+                EndSeconds = end,
+                CreatedAt = DateTimeOffset.Now,
+            };
+
+            if (thumbnail != null)
+            {
+                try
+                {
+                    var bitmap = new BitmapImage();
+                    using var stream = new MemoryStream(thumbnail);
+                    await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+                    item.Thumbnail = bitmap;
+                }
+                catch
+                {
+                    // the card falls back to the plain cover block
+                }
+            }
+
+            var list = SouvenirStore.Load();
+            list.RemoveAll(x => string.Equals(x.FilePath, clipPath, StringComparison.OrdinalIgnoreCase));
+            list.Insert(0, item);
+            SouvenirStore.Save(list);
+            _souvenirs = list;
+        }
+        catch
+        {
+            // the clip is already saved; failing to shelve it must not surface as an export error
+        }
+    }
+
+    private static string LyricLineAt(Track track, double seconds)
+    {
+        try
+        {
+            var lines = LrcParser.Parse(track.Lyrics, out bool timed);
+            if (!timed || lines.Count == 0) return "";
+
+            string text = "";
+            foreach (var line in lines)
+            {
+                if (line.Time.TotalSeconds <= seconds) text = line.Text;
+                else break;
+            }
+
+            return text.Trim();
+        }
+        catch
+        {
+            return "";
         }
     }
     // ------------------------------------------------------------------ studio
@@ -1249,11 +1546,13 @@ public sealed partial class MainWindow : Window
     {
         if (_current == null || _studioOpen) return;
 
+        if (_shelfOpen) ExitShelf();
         if (_playlistOpen) ClosePlaylist();
 
         _studioOpen = true;
         ContentGrid.Visibility = Visibility.Collapsed;
         StudioLayer.Visibility = Visibility.Visible;
+        UpdateStudioTransport();
         ApplyLayout();
 
         _clipTrack = null;
@@ -1270,6 +1569,7 @@ public sealed partial class MainWindow : Window
         _clipTrack = null;
         StudioLayer.Visibility = Visibility.Collapsed;
         ContentGrid.Visibility = Visibility.Visible;
+        UpdateStudioTransport();
         UpdateSeekClipMark();
         ApplyLayout();
     }
@@ -1384,7 +1684,7 @@ public sealed partial class MainWindow : Window
             _peqPresetButtons[i].Background = new SolidColorBrush(active ? Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
             if (_peqPresetButtons[i].Content is TextBlock text)
             {
-                text.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+                text.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
             }
         }
     }
@@ -1406,7 +1706,7 @@ public sealed partial class MainWindow : Window
             _peqTypeButtons[i].Background = new SolidColorBrush(active ? Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : Colors.Transparent);
             if (_peqTypeButtons[i].Content is TextBlock text)
             {
-                text.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x8C, 0xFF, 0xFF, 0xFF));
+                text.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
             }
         }
     }
@@ -1671,14 +1971,7 @@ public sealed partial class MainWindow : Window
     {
         if (!string.IsNullOrEmpty(_toastPath))
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_toastPath}\"") { UseShellExecute = true });
-            }
-            catch
-            {
-                // explorer is best effort
-            }
+            RevealInExplorer(_toastPath);
         }
 
         HideToast();
@@ -1721,6 +2014,24 @@ public sealed partial class MainWindow : Window
     private void OnRootPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
         bool control = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & CoreVirtualKeyStates.Down) != 0;
+
+        if (_shelfOpen)
+        {
+            switch (e.Key)
+            {
+                case VirtualKey.Escape:
+                    e.Handled = true;
+                    if (_shelfPlayerOpen) CloseShelfPlayer();
+                    else ExitShelf();
+                    break;
+                case VirtualKey.Space:
+                    e.Handled = true;
+                    if (_shelfPlayerOpen) ToggleShelfVideo();
+                    else TogglePlay();
+                    break;
+            }
+            return;
+        }
 
         switch (e.Key)
         {

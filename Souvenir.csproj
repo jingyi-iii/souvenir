@@ -15,10 +15,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <ApplicationIcon></ApplicationIcon>
+    <ApplicationIcon>Assets\Souvenir.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="Assets\Souvenir.ico" CopyToOutputDirectory="PreserveNewest" />
     <Compile Remove="tests\**" />
     <Compile Remove="tools\**" />
     <None Remove="tests\**" />

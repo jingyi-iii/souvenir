@@ -21,7 +21,8 @@ Playlist:
 - **Playback controls** — play / pause, previous, next, sequential playback, shuffle
 - **Playlist** — a slide-out list with cover thumbnails and a white now-playing marker instead of row numbers; search appears once a folder has more than 12 tracks; click a row to switch, the current track scrolls into view
 - **It remembers** — the last folder, track and playback position come back on the next launch (paused), alongside the current EQ curve
-- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; pick a range, audition it and save a 1920×1080 MP4
+- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; pick a range, audition it with the single white play button and save a 1920×1080 MP4
+- **Souvenir shelf** — every saved clip becomes a card on a wall inside the app: 16:9 thumbnail, the lyric line at its start, length and date. Click a card to replay the clip in-app, or reveal the file in Explorer
 - **Parametric EQ** — presets up front, a directly draggable six-band response curve, and type chips for peaking / low shelf / high shelf; applied to playback and clip export
 - **Seeking** — click or drag the progress bar (it thickens on hover and shows the clip range while Studio is open); the jump is applied when you release the mouse
 - **Opening music** — the folder icon in the top right (or the welcome screen) opens an in-app directory browser; you can also drop a folder or file onto the window, or pass a path argument at launch
@@ -44,7 +45,7 @@ Key details:
 - Window dimensions are scaled with `GetDpiForWindow / 96`, so nothing gets squashed at high DPI
 - Above 1360 DIP the side margins grow to center the content block, so it does not hug the left edge on ultrawide monitors
 - The minimum size is limited to 600×400 DIP via `OverlappedPresenter.PreferredMinimumWidth/PreferredMinimumHeight`
-- In narrow windows the title bar keeps only the three icons: Studio, playlist and music folder
+- In narrow windows the title bar keeps only the four icons: Souvenir shelf, Studio, playlist and music folder
 
 ## Keyboard shortcuts
 
@@ -56,7 +57,7 @@ Key details:
 | `Ctrl + O` | Open music folder |
 | `Ctrl + L` | Toggle playlist |
 | `Ctrl + S` | Open Studio (save this moment) |
-| `Esc` | Leave Studio / close playlist |
+| `Esc` | Leave Studio / the shelf or its player / close playlist |
 
 On wide windows the playlist is a 320–380 DIP drawer on the right; below 760 DIP wide it fills the content area. The current track carries a white indicator bar, and the list scrolls it to the top when opened.
 
@@ -76,7 +77,7 @@ The camera button in the title bar (or `Ctrl+S`) opens Studio for the current so
 
 - The preview is the real rendered frame (cover card + lyrics + highlighted line) and refreshes as soon as you change the start time
 - Two sliders set start / end (default: from where you are to 30 seconds later); clip length is limited to 3 seconds – 5 minutes
-- `试听` plays the chosen range through the main player — the same white progress bar and play button — and stops automatically at the end. The selected span is highlighted on the progress bar
+- The single white play button auditions the chosen range (it is labelled `试听这一段` while Studio is open): pressing it jumps to the start and plays, pause/resume continues within the range, and it stops automatically at the clip end. The selected span is highlighted on the progress bar
 - `保存这一刻` renders a 1920×1080 MP4; progress takes over the length readout and a toast at the bottom offers to reveal the file in its folder
 - `返回` (or Esc) goes back to the player
 - The output includes the original audio for that range; lyrics advance along the LRC timeline with a 0.5 s scroll transition rendered frame by frame at 30 fps
@@ -85,6 +86,25 @@ The camera button in the title bar (or `Ctrl+S`) opens Studio for the current so
 Rendering: each frame is drawn with GDI+ into a 1920×1080 PNG, then Windows `MediaComposition` muxes the image sequence and the trimmed audio into an MP4 — no ffmpeg required.
 
 ![Clip frame](shots/clip.png)
+
+## Souvenir shelf — the moments you kept
+
+The first button in the title bar (the library/books glyph) opens the shelf: the reason the app is called Souvenir. Every `保存这一刻` adds a card:
+
+![Souvenir shelf](shots/souvenir.png)
+
+- the 16:9 thumbnail is the first frame of the clip, scaled down to 640×360
+- the featured line is the LRC line playing at the clip's start; below it sit the title, length and date
+- click a card to play the MP4 right in the app with the standard media transport (`返回纪念品` or Esc goes back); `在文件夹中显示` reveals the file in Explorer
+- the empty shelf points you at Studio instead of showing a blank page
+
+The shelf lives in `%LOCALAPPDATA%\Souvenir\souvenirs\` (`souvenirs.json` plus `thumbs/`); the videos themselves stay in `%USERPROFILE%\Videos\Souvenir`. Deleting or renaming a souvenir is not supported yet.
+
+## One type system
+
+Text uses three whites — 92 %, 60 % and 38 % (`TextPrimaryBrush`, `TextSecondaryBrush`, `TextTertiaryBrush`) — and four sizes: 11 (caption), 12 (small), 13 (body) and 24 (display). The responsive sizes of the track title and the scrolling lyrics are the only exceptions. The four title-bar icons are 40×40 hit targets.
+
+`Assets/Souvenir.ico` is the app icon: a dark rounded square holding a gold wax seal pressed with three lyric lines. It is embedded in the executable (and set on the window) at 16–256 px.
 
 ## Parametric EQ
 
@@ -150,6 +170,8 @@ Souvenir/
 ├─ Services/TagReader.cs          MP3 / FLAC / M4A / WAV tag reader
 ├─ Services/LrcParser.cs          LRC parsing (multiple timestamps, offset, plain text)
 ├─ Services/AppStateStore.cs      Remembers last folder, track and position
+├─ Services/SouvenirStore.cs      Saved clips: shelf metadata + JSON store
+├─ Assets/Souvenir.ico            App icon (wax seal)
 ├─ demo/                          Three 52 s demo tracks (with cover art and embedded lyrics)
 ├─ tests/                         Tag parser tests and console probes
 ├─ tools/make_demo.py             Demo asset generator
@@ -184,6 +206,7 @@ This generates tagged MP3 / FLAC / M4A test files and checks title, artist, albu
 - No playlist management UI (the folder order is the playlist), no volume control, no repeat-one; search only appears above 12 tracks
 - The PEQ ships with four fixed presets; a custom curve is remembered but cannot be named or saved as an extra preset
 - There is no output limiter, so a large boost near full scale can clip
+- The souvenir shelf has no delete or rename yet; removing a clip means deleting its file from disk
 - The first scan of a large folder parses tags on a background thread; the UI shows a hint but no progress bar
 - Crossing the standard/compact threshold (760×500 DIP) makes the cover size jump once instead of animating
 - The top and bottom edges of the lyrics viewport clip half a line; no fade mask yet
