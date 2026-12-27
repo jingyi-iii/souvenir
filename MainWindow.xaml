@@ -601,10 +601,13 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
                 <Border
                     x:Name="StudioPreviewBorder"
+                    Grid.Row="1"
                     Width="600"
                     Height="337"
                     HorizontalAlignment="Center"
@@ -627,11 +630,10 @@
 
                 <StackPanel
                     x:Name="StudioControls"
-                    Grid.Row="1"
+                    Grid.Row="2"
                     Width="600"
-                    Margin="0,12,0,0"
                     HorizontalAlignment="Center"
-                    Spacing="8">
+                    Spacing="12">
                     <!--  One range, one line: the whole song with the selected span highlighted.  -->
                     <Grid
                         x:Name="ClipRangeBar"

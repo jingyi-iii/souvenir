@@ -297,11 +297,18 @@ public sealed partial class MainWindow : Window
             PlaylistPanel.Width = width < 760 ? width : Math.Clamp(width * 0.42, 320, 380);
 
             ShelfLayer.Padding = new Thickness(padH, 6, padH, 8);
-            StudioLayer.Padding = new Thickness(padH, 4, padH, 8);
             if (_studioOpen)
             {
-                double controlsHeight = StudioControls.ActualHeight > 20 ? StudioControls.ActualHeight : 112;
-                double studioAvailHeight = Math.Max(0, height - 46 - controlsHeight - 32);
+                // Preview and controls are one vertically centred block. The star rows
+                // above and below keep the controls off the bottom edge, while the gap
+                // between them stays larger than the spacing inside the controls.
+                double studioPadV = height < 500 ? 8 : width < 760 ? 14 : wide ? 26 : 20;
+                double studioGap = height < 500 ? 12 : width < 760 ? 16 : wide ? 26 : 20;
+                StudioLayer.Padding = new Thickness(padH, studioPadV, padH, studioPadV);
+                StudioControls.Margin = new Thickness(0, studioGap, 0, 0);
+
+                double controlsHeight = StudioControls.ActualHeight > 20 ? StudioControls.ActualHeight : 100;
+                double studioAvailHeight = Math.Max(0, height - 46 - studioPadV * 2 - studioGap - controlsHeight);
 
                 // Studio hides the main transport, so the preview owns that height. A width
                 // floor (the old 300 DIP) overflowed and clipped the smallest window.
