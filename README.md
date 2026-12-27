@@ -26,7 +26,7 @@ Playlist:
 - **Listen mode** — double-click the cover (or press `F`): chrome fades away, the current lyric gets a size step and lines fade at the viewport edge; after three seconds of pointer stillness the cursor hides. Moving the mouse brings the controls back; `Esc` leaves
 - **Parametric EQ** — presets up front, a directly draggable six-band response curve, and type chips for peaking / low shelf / high shelf; applied to playback and clip export
 - **Seeking** — click or drag the progress bar (it thickens on hover and shows the clip range while Studio is open); the jump is applied when you release the mouse
-- **Opening music** — the folder icon in the top right (or the welcome screen) opens an in-app directory browser; you can also drop a folder or file onto the window, or pass a path argument at launch
+- **Opening music** — the folder icon in the top right (or the welcome screen) opens an in-app directory browser; you can also drop a folder or file onto the main stage, or pass a path argument at launch
 - **Metadata** — reads embedded covers and lyrics automatically; falls back to a sidecar `.lrc` file when there are no embedded lyrics
 - **Responsive layout** — cover, font sizes, margins and button sizes are recalculated as the window resizes; minimum 600×400 DIP
 
@@ -46,7 +46,7 @@ Key details:
 - Window dimensions are scaled with `GetDpiForWindow / 96`, so nothing gets squashed at high DPI
 - Above 1360 DIP the side margins grow to center the content block, so it does not hug the left edge on ultrawide monitors
 - The minimum size is limited to 600×400 DIP via `OverlappedPresenter.PreferredMinimumWidth/PreferredMinimumHeight`
-- In narrow windows the title bar keeps only the four icons: Souvenir shelf, Studio, playlist and music folder
+- On the main stage the narrow title bar keeps only the four icons: Souvenir shelf, Studio, playlist and music folder; leaf screens hide them
 
 ## Keyboard shortcuts
 
@@ -55,13 +55,15 @@ Key details:
 | `Space` | Play / pause |
 | `←` / `→` | Back / forward 5 seconds |
 | `Ctrl + ←` / `Ctrl + →` | Previous / next track |
-| `Ctrl + O` | Open music folder |
-| `Ctrl + L` | Toggle playlist |
-| `Ctrl + S` | Open Studio (save this moment) |
+| `Ctrl + O` | Open music folder (main stage only) |
+| `Ctrl + L` | Open / close the playlist drawer (main stage) |
+| `Ctrl + S` | Open Studio (main stage only) |
 | `F` | Toggle listen mode (also: double-click the cover) |
-| `Esc` | Leave Studio / the shelf or its player / close playlist |
+| `Esc` | Step back one screen: Studio → main stage; shelf player → shelf → main stage; drawer or listen mode → main stage |
 
-On wide windows the playlist is a 320–380 DIP drawer on the right; below 760 DIP wide it fills the content area. The current track carries a white indicator bar, and the list scrolls it to the top when opened.
+Navigation is a tree, not a web of shortcuts. The four title-bar entries belong to the main stage and are hidden while Studio, the shelf (or its player), the playlist drawer or listen mode is open. Each of those screens has a single way out — its back/close control or `Esc` — stepping up one level. `Ctrl+O` and `Ctrl+S` do nothing outside the main stage, `Ctrl+L` only toggles the drawer, and `F` only toggles listen mode. Dropping a folder or files is accepted on the main stage only. Two content actions intentionally cross over: `回到这首歌` leaves the shelf to play the source song, and the empty shelf's `去 Studio` goes straight to Studio.
+
+On wide windows the playlist is a 320–380 DIP drawer on the right; below 760 DIP wide it fills the content area. The drawer opens from the main stage and closes with its ×, `Esc` or `Ctrl+L`. The current track carries a white indicator bar, and the list scrolls it to the top when opened.
 
 ## Choosing a folder
 
@@ -82,7 +84,7 @@ The camera button in the title bar (or `Ctrl+S`) opens Studio for the current so
 - The single white play button auditions the chosen range (it is labelled `试听这一段` while Studio is open): pressing it jumps to the start and plays, pause/resume continues within the range, and it stops automatically at the clip end. The selected span is highlighted on the progress bar
 - `保存这一刻` exports in the quality chosen by the small `音质` toggle next to the length: `标准` is a 1920×1080 MP4 (AAC 192 kbps); `无损` writes a Matroska `.mkv` whose H.264 frames are the same but whose audio is a bit-exact FLAC track (libFLAC, original sample rate, 16- or 24-bit, 24-bit when the PEQ is engaged) muxed by a small built-in writer — no ffmpeg required. The chosen quality is remembered across launches
 - progress takes over the length readout; the confirmation toast sits above the controls (so it no longer covers them) and offers to reveal the file in its folder
-- `返回` (or Esc) goes back to the player
+- `返回` (or Esc) goes back to the player; the four title-bar shortcuts are hidden while Studio is open
 - The output includes the original audio for that range; lyrics advance along the LRC timeline with a 0.5 s scroll transition rendered frame by frame at 30 fps
 - Files are saved to `%USERPROFILE%\Videos\Souvenir`
 
@@ -92,9 +94,11 @@ Rendering: each frame is drawn with GDI+ into a 1920×1080 PNG, then Windows `Me
 
 ## Souvenir shelf — the moments you kept
 
-The first button in the title bar (the library/books glyph) opens the shelf: the reason the app is called Souvenir. Every export adds a card:
+The first button in the title bar (the library/books glyph) opens the shelf: the reason the app is called Souvenir.
 
 ![Souvenir shelf](shots/souvenir.png)
+
+The shelf is a leaf screen: the four title-bar shortcuts are hidden while it is open, and `Esc` leaves the player first, then the shelf. Every export adds a card:
 
 - the 16:9 thumbnail is the first frame of the clip, scaled down to 640×360
 - the featured line is the LRC line playing at the clip's start; below it sit the title, length and date
@@ -112,7 +116,7 @@ The shelf lives in `%LOCALAPPDATA%\Souvenir\souvenirs\` (`souvenirs.json` plus `
 
 ![Listen mode](shots/listen.png)
 
-Double-click the cover or press `F` to let the interface recede. The title-bar icons, cover caption/title/artist and transport buttons fade out, leaving the cover, the lyrics and one hairline progress bar. The current lyric is set a size larger, the others dim, and lyrics fade as they approach the top or bottom of the viewport (the same safe-band idea as the clip frames, applied per line). After three seconds without pointer movement the cursor hides; moving it brings the chrome back for another three seconds. `Esc` or `F` returns to the normal stage.
+Double-click the cover or press `F` to let the interface recede. The title-bar shortcuts disappear for the whole of listen mode, while the cover caption/title/artist and transport buttons fade out, leaving the cover, the lyrics and one hairline progress bar. The current lyric is set a size larger, the others dim, and lyrics fade as they approach the top or bottom of the viewport (the same safe-band idea as the clip frames, applied per line). After three seconds without pointer movement the cursor hides; moving it brings the player controls back for another three seconds. `Esc` or `F` returns to the normal stage.
 
 ## One type system
 

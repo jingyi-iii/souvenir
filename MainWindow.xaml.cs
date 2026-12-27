@@ -96,6 +96,10 @@ public sealed partial class MainWindow : Window
 
     public string? InitialPath { get; set; }
 
+    private bool IsMainStage => !_studioOpen && !_shelfOpen;
+
+    private bool IsHome => IsMainStage && !_playlistOpen && !_listenMode;
+
     public MainWindow()
     {
         _peqSyncing = true;
@@ -391,6 +395,13 @@ public sealed partial class MainWindow : Window
         Root.IsTabStop = true;
         Root.Focus(FocusState.Programmatic);
 
+        // Subscribe before the first Source assignment: a cached clip can fire
+        // MediaOpened before a per-open subscription would be attached.
+        if (ShelfPlayerElement.MediaPlayer is { } shelfPlayer)
+        {
+            shelfPlayer.MediaOpened += OnShelfPlayerMediaOpened;
+        }
+
         ApplyLayout();
         DispatcherQueue.TryEnqueue(() => ApplyLayout());
 
@@ -486,9 +497,6 @@ public sealed partial class MainWindow : Window
 
     private async Task LoadTracksAsync(List<string> files, string? resumeTrackPath = null, double resumeSeconds = 0)
     {
-        if (_listenMode) ExitListen();
-        if (_shelfOpen) ExitShelf();
-
         ShowHint($"正在读取 {files.Count} 首歌曲的信息…");
 
         var parsed = await Task.Run(() => files.Select(TagReader.Read).ToList());
@@ -835,6 +843,32 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // --------------------------------------------------------------- navigation
+
+    /// <summary>
+    /// The four title-bar shortcuts belong to the home stage only. Leaf screens
+    /// (Studio, shelf, shelf player, playlist drawer, listen mode) keep just
+    /// their own back action, so there is never a jump between siblings.
+    /// </summary>
+    private void UpdateTitleBarEntries()
+    {
+        TitleBarButtons.Visibility = IsHome ? Visibility.Visible : Visibility.Collapsed;
+        Root.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Esc / 返回: close the innermost leaf and go one step up.</summary>
+    private void GoBack()
+    {
+        if (_shelfOpen)
+        {
+            if (_shelfPlayerOpen) CloseShelfPlayer();
+            else ExitShelf();
+        }
+        else if (_studioOpen) ExitStudio();
+        else if (_listenMode) ExitListen();
+        else if (_playlistOpen) ClosePlaylist();
+    }
+
     // -------------------------------------------------------------- listen mode
 
     private void CoverBorder_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
@@ -850,10 +884,10 @@ public sealed partial class MainWindow : Window
 
     private void EnterListen()
     {
-        if (_listenMode || _current == null) return;
-        if (_studioOpen || _shelfOpen || _playlistOpen) return;
+        if (_current == null || !IsHome) return;
 
         _listenMode = true;
+        UpdateTitleBarEntries();
         HideToast();
         UpdateLyricTypography();
         SetListenChromeVisible(false, animate: true);
@@ -876,6 +910,7 @@ public sealed partial class MainWindow : Window
         if (!_listenMode) return;
 
         _listenMode = false;
+        UpdateTitleBarEntries();
         _listenIdleTimer?.Stop();
         ShowListenCursor();
         SetListenChromeVisible(true, animate: true);
@@ -894,7 +929,7 @@ public sealed partial class MainWindow : Window
     {
         UIElement[] chrome =
         {
-            TitleBarButtons, CaptionText, TitleText, ArtistText, AlbumText,
+            CaptionText, TitleText, ArtistText, AlbumText,
             TransportButtons, PositionText, DurationText,
         };
 
@@ -1138,6 +1173,8 @@ public sealed partial class MainWindow : Window
 
     private async Task PickAndOpenAsync()
     {
+        if (!IsHome) return;
+
         string? folder = await FolderPickerDialog.ShowAsync(Root.XamlRoot, _lastFolder);
         if (string.IsNullOrEmpty(folder)) return;
 
@@ -1152,22 +1189,23 @@ public sealed partial class MainWindow : Window
 
     private void TogglePlaylist()
     {
-        if (_listenMode) ExitListen();
-        if (_shelfOpen) ExitShelf();
-        if (_studioOpen) ExitStudio();
+        if (_playlistOpen)
+        {
+            ClosePlaylist();
+            return;
+        }
 
-        if (_playlistOpen) ClosePlaylist();
-        else OpenPlaylist();
+        if (!IsHome) return;
+        OpenPlaylist();
     }
 
     private void OpenPlaylist()
     {
         _playlistOpen = true;
+        UpdateTitleBarEntries();
         PlaylistPanel.Visibility = Visibility.Visible;
         PlaylistPanel.Opacity = 1;
         PlaylistTransform.X = 24;
-        PlaylistButton.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
-        PlaylistIcon.Foreground = new SolidColorBrush(Colors.White);
 
         SetPanelTab(_panelTab);
         DrawerScrim.Visibility = Visibility.Visible;
@@ -1183,9 +1221,8 @@ public sealed partial class MainWindow : Window
     private void ClosePlaylist()
     {
         _playlistOpen = false;
+        UpdateTitleBarEntries();
         StopClipPreview(false);
-        PlaylistButton.Background = new SolidColorBrush(Colors.Transparent);
-        PlaylistIcon.Foreground = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
         AnimatePlaylist(false);
     }
 
@@ -1562,31 +1599,21 @@ public sealed partial class MainWindow : Window
     }
     // ------------------------------------------------------------------ shelf
 
-    private void ShelfButton_Click(object sender, RoutedEventArgs e) => ToggleShelf();
-
-    private void ToggleShelf()
-    {
-        if (_shelfOpen) ExitShelf();
-        else EnterShelf();
-    }
+    private void ShelfButton_Click(object sender, RoutedEventArgs e) => EnterShelf();
 
     private void EnterShelf()
     {
-        if (_shelfOpen) return;
-
-        if (_listenMode) ExitListen();
-        if (_studioOpen) ExitStudio();
-        if (_playlistOpen) ClosePlaylist();
+        if (!IsHome) return;
 
         HideToast();
         _shelfOpen = true;
+        UpdateTitleBarEntries();
         ContentGrid.Visibility = Visibility.Collapsed;
         StudioLayer.Visibility = Visibility.Collapsed;
         TransportPanel.Visibility = Visibility.Collapsed;
         ShelfLayer.Opacity = 0;
         ShelfLayer.Visibility = Visibility.Visible;
         FadeTo(ShelfLayer, 1, 220);
-        ShelfButton.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
         ApplyLayout();
         _ = RefreshShelfAsync();
     }
@@ -1597,8 +1624,8 @@ public sealed partial class MainWindow : Window
 
         CloseShelfPlayer();
         _shelfOpen = false;
+        UpdateTitleBarEntries();
         ShelfLayer.Visibility = Visibility.Collapsed;
-        ShelfButton.Background = new SolidColorBrush(Colors.Transparent);
         TransportPanel.Visibility = Visibility.Visible;
         ContentGrid.Visibility = Visibility.Visible;
         ContentGrid.Opacity = 0;
@@ -1703,14 +1730,27 @@ public sealed partial class MainWindow : Window
             ShelfPlayerDurationText.Text = "0:00";
             ShelfSeekFill.Width = 0;
 
-            // The click put keyboard focus on the window, outside the visual tree;
-            // move it into the player so Root.PreviewKeyDown sees Esc / Space again.
+            // A GridView item click can leave WinUI focus on the window, outside
+            // Root's visual tree, so PreviewKeyDown never sees Esc or Space. Focus
+            // the back button now and once more after the layer has laid out.
             ShelfPlayerBackButton.Focus(FocusState.Programmatic);
+            await Task.Delay(180);
+            if (_shelfPlayerOpen) ShelfPlayerBackButton.Focus(FocusState.Programmatic);
         }
         catch (Exception ex)
         {
             ShowToast("无法播放这个纪念品：" + ex.Message);
         }
+    }
+
+    private void OnShelfPlayerMediaOpened(MediaPlayer sender, object args)
+    {
+        // MediaPlayerElement can take window focus while a clip opens; put it
+        // back on the back button once playback is ready.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (_shelfPlayerOpen) ShelfPlayerBackButton.Focus(FocusState.Programmatic);
+        });
     }
 
     private void ShelfPlayerBack_Click(object sender, RoutedEventArgs e) => CloseShelfPlayer();
@@ -2100,13 +2140,10 @@ public sealed partial class MainWindow : Window
 
     private void EnterStudio()
     {
-        if (_current == null || _studioOpen) return;
-
-        if (_listenMode) ExitListen();
-        if (_shelfOpen) ExitShelf();
-        if (_playlistOpen) ClosePlaylist();
+        if (_current == null || !IsHome) return;
 
         _studioOpen = true;
+        UpdateTitleBarEntries();
         ContentGrid.Visibility = Visibility.Collapsed;
         StudioLayer.Opacity = 0;
         StudioLayer.Visibility = Visibility.Visible;
@@ -2125,6 +2162,7 @@ public sealed partial class MainWindow : Window
 
         StopClipPreview(true);
         _studioOpen = false;
+        UpdateTitleBarEntries();
         _clipTrack = null;
         StudioLayer.Visibility = Visibility.Collapsed;
         ContentGrid.Visibility = Visibility.Visible;
@@ -2577,15 +2615,17 @@ public sealed partial class MainWindow : Window
     {
         bool control = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & CoreVirtualKeyStates.Down) != 0;
 
+        if (e.Key == VirtualKey.Escape)
+        {
+            e.Handled = true;
+            GoBack();
+            return;
+        }
+
         if (_shelfOpen)
         {
             switch (e.Key)
             {
-                case VirtualKey.Escape:
-                    e.Handled = true;
-                    if (_shelfPlayerOpen) CloseShelfPlayer();
-                    else ExitShelf();
-                    break;
                 case VirtualKey.Space:
                     e.Handled = true;
                     if (_shelfPlayerOpen) ToggleShelfVideo();
@@ -2605,11 +2645,7 @@ public sealed partial class MainWindow : Window
 
         switch (e.Key)
         {
-            case VirtualKey.Escape when _listenMode:
-                e.Handled = true;
-                ExitListen();
-                break;
-            case VirtualKey.F when !control && !_studioOpen && !_shelfOpen && !_playlistOpen:
+            case VirtualKey.F when !control && IsMainStage && !_playlistOpen:
                 e.Handled = true;
                 ToggleListenMode();
                 break;
@@ -2633,25 +2669,17 @@ public sealed partial class MainWindow : Window
                 e.Handled = true;
                 SeekBy(-5);
                 break;
-            case VirtualKey.O when control:
+            case VirtualKey.O when control && IsHome:
                 e.Handled = true;
                 _ = PickAndOpenAsync();
                 break;
-            case VirtualKey.L when control:
+            case VirtualKey.L when control && IsMainStage && !_listenMode:
                 e.Handled = true;
                 TogglePlaylist();
                 break;
-            case VirtualKey.S when control:
+            case VirtualKey.S when control && IsHome:
                 e.Handled = true;
                 EnterStudio();
-                break;
-            case VirtualKey.Escape when _studioOpen:
-                e.Handled = true;
-                ExitStudio();
-                break;
-            case VirtualKey.Escape when _playlistOpen:
-                e.Handled = true;
-                ClosePlaylist();
                 break;
         }
     }
@@ -2729,6 +2757,7 @@ public sealed partial class MainWindow : Window
 
     private async void Root_Drop(object sender, DragEventArgs e)
     {
+        if (!IsHome) return;
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
 
         var items = await e.DataView.GetStorageItemsAsync();
