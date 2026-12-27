@@ -1398,6 +1398,10 @@ public sealed partial class MainWindow : Window
             ShelfPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
             ShelfPlayerLayer.Visibility = Visibility.Visible;
             _shelfPlayerOpen = true;
+
+            // The click put keyboard focus on the window, outside the visual tree;
+            // move it into the player so Root.PreviewKeyDown sees Esc / Space again.
+            ShelfPlayerBackButton.Focus(FocusState.Programmatic);
         }
         catch (Exception ex)
         {
@@ -1422,6 +1426,7 @@ public sealed partial class MainWindow : Window
         }
         ShelfPlayerElement.Source = null;
         ShelfPlayerLayer.Visibility = Visibility.Collapsed;
+        Root.Focus(FocusState.Programmatic);
     }
 
     private void ToggleShelfVideo()
