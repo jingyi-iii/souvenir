@@ -27,6 +27,17 @@
                 <ScaleTransform ScaleX="1.12" ScaleY="1.12" />
             </Image.RenderTransform>
         </Image>
+        <!--  Second backdrop layer used for cross-fading between tracks  -->
+        <Image
+            x:Name="BackdropAlt"
+            IsHitTestVisible="False"
+            Opacity="0"
+            Stretch="UniformToFill"
+            RenderTransformOrigin="0.5,0.5">
+            <Image.RenderTransform>
+                <ScaleTransform ScaleX="1.12" ScaleY="1.12" />
+            </Image.RenderTransform>
+        </Image>
 
         <Rectangle IsHitTestVisible="False">
             <Rectangle.Fill>
@@ -159,6 +170,11 @@
                             <Border x:Name="CoverArt" CornerRadius="11" Opacity="0">
                                 <Border.Background>
                                     <ImageBrush x:Name="CoverBrush" Stretch="UniformToFill" />
+                                </Border.Background>
+                            </Border>                            <!--  Second cover layer used for cross-fading between tracks  -->
+                            <Border x:Name="CoverArtAlt" CornerRadius="11" Opacity="0">
+                                <Border.Background>
+                                    <ImageBrush x:Name="CoverBrushAlt" Stretch="UniformToFill" />
                                 </Border.Background>
                             </Border>
                         </Grid>

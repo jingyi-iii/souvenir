@@ -84,6 +84,8 @@ public sealed partial class MainWindow : Window
     private bool _shelfOpen;
     private bool _shelfPlayerOpen;
     private bool _losslessExport;
+    private bool _coverAltActive;
+    private bool _backdropAltActive;
     private bool _shelfSeeking;
     private bool _listenMode;
     private bool _listenChromeVisible = true;
@@ -630,24 +632,44 @@ public sealed partial class MainWindow : Window
             var backdrop = await CreateBitmapAsync(track.Cover, 24);
             if (version != _loadVersion) return;
 
-            // Clear opacity before swapping the image: assigning ImageSource while the
-            // old artwork is still at opacity 1 would show the new cover for one frame.
+            // Cross-fade using the hidden layer: put the new image there and fade it in
+            // while the old layer fades out. No full-brightness frame and no black gap.
             CoverPlaceholder.Visibility = Visibility.Collapsed;
-            CoverArt.Opacity = 0;
-            CoverBrush.ImageSource = cover;
-            FadeTo(CoverArt, 1, 480);
 
-            Backdrop.Opacity = 0;
-            Backdrop.Source = backdrop;
-            FadeTo(Backdrop, 0.40, 640);
+            bool useAltCover = !_coverAltActive;
+            Border coverIn = useAltCover ? CoverArtAlt : CoverArt;
+            Border coverOut = useAltCover ? CoverArt : CoverArtAlt;
+            ImageBrush brushIn = useAltCover ? CoverBrushAlt : CoverBrush;
+
+            brushIn.ImageSource = cover;
+            coverIn.Opacity = 0;
+            FadeTo(coverIn, 1, 360);
+            FadeTo(coverOut, 0, 360);
+            _coverAltActive = useAltCover;
+
+            bool useAltBackdrop = !_backdropAltActive;
+            Image backdropIn = useAltBackdrop ? BackdropAlt : Backdrop;
+            Image backdropOut = useAltBackdrop ? Backdrop : BackdropAlt;
+
+            backdropIn.Source = backdrop;
+            backdropIn.Opacity = 0;
+            FadeTo(backdropIn, 0.40, 480);
+            FadeTo(backdropOut, 0, 480);
+            _backdropAltActive = useAltBackdrop;
         }
         else
         {
             CoverPlaceholder.Visibility = Visibility.Visible;
             CoverBrush.ImageSource = null;
+            CoverBrushAlt.ImageSource = null;
             CoverArt.Opacity = 0;
+            CoverArtAlt.Opacity = 0;
             Backdrop.Source = null;
+            BackdropAlt.Source = null;
             Backdrop.Opacity = 0;
+            BackdropAlt.Opacity = 0;
+            _coverAltActive = false;
+            _backdropAltActive = false;
         }
     }
 
