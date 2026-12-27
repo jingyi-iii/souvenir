@@ -13,6 +13,7 @@ public sealed class SouvenirItem
     public string Id { get; set; } = "";
     public string FilePath { get; set; } = "";
     public string ThumbnailPath { get; set; } = "";
+    public string SourcePath { get; set; } = "";
     public string Title { get; set; } = "";
     public string Artist { get; set; } = "";
     public string LyricLine { get; set; } = "";

@@ -83,6 +83,11 @@ public sealed partial class MainWindow : Window
     private string? _toastPath;
     private bool _shelfOpen;
     private bool _shelfPlayerOpen;
+    private bool _shelfSeeking;
+    private bool _listenMode;
+    private bool _listenChromeVisible = true;
+    private bool _listenCursorHidden;
+    private DispatcherTimer? _listenIdleTimer;
     private List<SouvenirItem> _souvenirs = new();
 
     public string? InitialPath { get; set; }
@@ -104,7 +109,18 @@ public sealed partial class MainWindow : Window
         _timer.Tick += (_, _) => OnTick();
         _timer.Start();
 
+        _listenIdleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _listenIdleTimer.Tick += (_, _) =>
+        {
+            _listenIdleTimer.Stop();
+            if (!_listenMode) return;
+            if (_listenChromeVisible) SetListenChromeVisible(false, animate: true);
+            HideListenCursor();
+        };
+
         Root.PreviewKeyDown += OnRootPreviewKeyDown;
+        Root.PointerMoved += Root_PointerMoved;
+        LyricsScroll.ViewChanged += (_, _) => ApplyLyricEdgeFade();
         Root.Loaded += OnRootLoaded;
         Root.SizeChanged += (_, e) =>
         {
@@ -114,6 +130,8 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _timer.Stop();
+            _listenIdleTimer?.Stop();
+            ShowListenCursor();
             _peqSaveTimer?.Stop();
             PeqStore.Save(_peq);
             SaveState();
@@ -286,12 +304,62 @@ public sealed partial class MainWindow : Window
 
     private void UpdateLyricTypography()
     {
-        foreach (var block in _lyricBlocks)
+        for (int i = 0; i < _lyricBlocks.Count; i++)
         {
-            block.FontSize = _lyricFontSize;
-            block.LineHeight = _lyricFontSize * 1.5;
+            var block = _lyricBlocks[i];
+            bool active = i == _lyricIndex;
+            double size = _lyricFontSize + (_listenMode ? (active ? 7 : 3) : 0);
+
+            block.FontSize = size;
+            block.LineHeight = size * 1.5;
             block.Margin = new Thickness(0, 0, 0, _lyricFontSize * 0.9);
+
         }
+
+        ApplyLyricEdgeFade();
+        DispatcherQueue.TryEnqueue(ApplyLyricEdgeFade);
+    }
+
+    /// <summary>
+    /// Fades lyrics that sit at the top or bottom edge of the viewport, the same
+    /// idea as the safe band in clip frames; the state opacity is the multiplier's base.
+    /// </summary>
+    private void ApplyLyricEdgeFade()
+    {
+        if (_lyricBlocks.Count == 0) return;
+
+        double viewport = LyricsScroll.ViewportHeight;
+        if (viewport <= 0) return;
+
+        const double fade = 56;
+
+        for (int i = 0; i < _lyricBlocks.Count; i++)
+        {
+            var block = _lyricBlocks[i];
+            double factor = 1;
+
+            try
+            {
+                double y = block.TransformToVisual(LyricsScroll).TransformPoint(new Point(0, 0)).Y;
+                double height = block.ActualHeight > 0 ? block.ActualHeight : block.DesiredSize.Height;
+                double top = Math.Clamp(y / fade, 0, 1);
+                double bottom = Math.Clamp((viewport - (y + height)) / fade, 0, 1);
+                factor = Math.Min(top, bottom);
+            }
+            catch
+            {
+                // not in the visual tree yet
+            }
+
+            block.Opacity = LyricBaseOpacity(i) * factor;
+        }
+    }
+
+    private double LyricBaseOpacity(int i)
+    {
+        if (!_lyricsTimed) return 0.82;
+        if (i == _lyricIndex) return 1;
+        return _listenMode && _lyricIndex >= 0 ? 0.2 : 0.34;
     }
 
     private async void OnRootLoaded(object sender, RoutedEventArgs e)
@@ -397,6 +465,7 @@ public sealed partial class MainWindow : Window
 
     private async Task LoadTracksAsync(List<string> files, string? resumeTrackPath = null, double resumeSeconds = 0)
     {
+        if (_listenMode) ExitListen();
         if (_shelfOpen) ExitShelf();
 
         ShowHint($"正在读取 {files.Count} 首歌曲的信息…");
@@ -502,7 +571,7 @@ public sealed partial class MainWindow : Window
 
         TitleText.Text = track.Title;
         TitleText.Opacity = 0;
-        FadeTo(TitleText, 1, 320);
+        if (!_listenMode) FadeTo(TitleText, 1, 320);
         ArtistText.Text = string.IsNullOrWhiteSpace(track.Artist) ? "未知艺术家" : track.Artist;
         AlbumText.Text = track.Album;
         AlbumText.Visibility = _isCompact || string.IsNullOrWhiteSpace(track.Album)
@@ -617,6 +686,8 @@ public sealed partial class MainWindow : Window
 
         LyricsScroll.ChangeView(null, 0, null, true);
         FadeTo(LyricsPanel, 1, 320);
+        if (_listenMode) UpdateLyricTypography();
+        ApplyLyricEdgeFade();
     }
 
     private void OnTick()
@@ -628,6 +699,8 @@ public sealed partial class MainWindow : Window
         {
             StopClipPreview(true);
         }
+
+        if (_shelfPlayerOpen) UpdateShelfPlayerUi();
 
         if (duration.TotalSeconds > 0.5)
         {
@@ -668,17 +741,31 @@ public sealed partial class MainWindow : Window
         {
             var previous = _lyricBlocks[_lyricIndex];
             previous.FontWeight = FontWeights.Normal;
-            previous.Opacity = 0.34;
+            previous.Opacity = _listenMode ? 0.2 : 0.34;
         }
 
         _lyricIndex = index;
 
-        if (index < 0 || index >= _lyricBlocks.Count) return;
+        if (index < 0 || index >= _lyricBlocks.Count)
+        {
+            ApplyLyricEdgeFade();
+            return;
+        }
 
         var current = _lyricBlocks[index];
         current.FontWeight = FontWeights.SemiBold;
         current.Opacity = 1;
+        if (_listenMode) UpdateLyricTypography();
+        ApplyLyricEdgeFade();
         ScrollToLyric(index, true);
+
+        if (_listenMode)
+        {
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (_listenMode && _lyricIndex >= 0) ScrollToLyric(_lyricIndex, false);
+            });
+        }
     }
 
     private void ScrollToLyric(int index, bool animate)
@@ -700,6 +787,104 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // -------------------------------------------------------------- listen mode
+
+    private void CoverBorder_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        ToggleListenMode();
+    }
+
+    private void ToggleListenMode()
+    {
+        if (_listenMode) ExitListen();
+        else EnterListen();
+    }
+
+    private void EnterListen()
+    {
+        if (_listenMode || _current == null) return;
+        if (_studioOpen || _shelfOpen || _playlistOpen) return;
+
+        _listenMode = true;
+        HideToast();
+        UpdateLyricTypography();
+        SetListenChromeVisible(false, animate: true);
+        ScrollToLyric(_lyricIndex, false);
+
+        _listenIdleTimer?.Stop();
+        _listenIdleTimer?.Start();
+
+        // Font sizes just changed, so scroll again after the layout pass has happened.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!_listenMode) return;
+            ScrollToLyric(_lyricIndex, false);
+            ApplyLyricEdgeFade();
+        });
+    }
+
+    private void ExitListen()
+    {
+        if (!_listenMode) return;
+
+        _listenMode = false;
+        _listenIdleTimer?.Stop();
+        ShowListenCursor();
+        SetListenChromeVisible(true, animate: true);
+        UpdateLyricTypography();
+        if (_lyricIndex >= 0) ScrollToLyric(_lyricIndex, false);
+
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (_listenMode) return;
+            ScrollToLyric(_lyricIndex, false);
+            ApplyLyricEdgeFade();
+        });
+    }
+
+    private void SetListenChromeVisible(bool visible, bool animate)
+    {
+        UIElement[] chrome =
+        {
+            TitleBarButtons, CaptionText, TitleText, ArtistText, AlbumText,
+            TransportButtons, PositionText, DurationText,
+        };
+
+        foreach (var element in chrome)
+        {
+            element.IsHitTestVisible = visible;
+            if (animate) FadeTo(element, visible ? 1 : 0, visible ? 240 : 320);
+            else element.Opacity = visible ? 1 : 0;
+        }
+
+        _listenChromeVisible = visible;
+    }
+
+    private void Root_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_listenMode) return;
+        if (!_listenChromeVisible) SetListenChromeVisible(true, animate: true);
+        ShowListenCursor();
+        _listenIdleTimer?.Stop();
+        _listenIdleTimer?.Start();
+    }
+
+    private void HideListenCursor()
+    {
+        if (_listenCursorHidden) return;
+        ShowCursor(false);
+        _listenCursorHidden = true;
+    }
+
+    private void ShowListenCursor()
+    {
+        if (!_listenCursorHidden) return;
+        ShowCursor(true);
+        _listenCursorHidden = false;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int ShowCursor(bool bShow);
     // -------------------------------------------------------------- transport
 
     private void TogglePlay()
@@ -919,6 +1104,7 @@ public sealed partial class MainWindow : Window
 
     private void TogglePlaylist()
     {
+        if (_listenMode) ExitListen();
         if (_shelfOpen) ExitShelf();
         if (_studioOpen) ExitStudio();
 
@@ -1302,9 +1488,11 @@ public sealed partial class MainWindow : Window
     {
         if (_shelfOpen) return;
 
+        if (_listenMode) ExitListen();
         if (_studioOpen) ExitStudio();
         if (_playlistOpen) ClosePlaylist();
 
+        HideToast();
         _shelfOpen = true;
         ContentGrid.Visibility = Visibility.Collapsed;
         StudioLayer.Visibility = Visibility.Collapsed;
@@ -1398,6 +1586,9 @@ public sealed partial class MainWindow : Window
             ShelfPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
             ShelfPlayerLayer.Visibility = Visibility.Visible;
             _shelfPlayerOpen = true;
+            ShelfPlayerPositionText.Text = "0:00";
+            ShelfPlayerDurationText.Text = "0:00";
+            ShelfSeekFill.Width = 0;
 
             // The click put keyboard focus on the window, outside the visual tree;
             // move it into the player so Root.PreviewKeyDown sees Esc / Space again.
@@ -1416,6 +1607,8 @@ public sealed partial class MainWindow : Window
         if (!_shelfPlayerOpen) return;
 
         _shelfPlayerOpen = false;
+        _shelfSeeking = false;
+        ShelfSeekThumb.Opacity = 0;
         try
         {
             ShelfPlayerElement.MediaPlayer?.Pause();
@@ -1434,14 +1627,257 @@ public sealed partial class MainWindow : Window
         var player = ShelfPlayerElement.MediaPlayer;
         if (player == null) return;
 
-        if (player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+        var session = player.PlaybackSession;
+        if (session.PlaybackState == MediaPlaybackState.Playing)
         {
             player.Pause();
         }
         else
         {
+            if (session.NaturalDuration.TotalSeconds > 0.01 &&
+                session.Position >= session.NaturalDuration - TimeSpan.FromMilliseconds(60))
+            {
+                session.Position = TimeSpan.Zero;
+            }
             player.Play();
         }
+
+        UpdateShelfPlayerUi();
+    }
+
+    private void ShelfPlayerPlayButton_Click(object sender, RoutedEventArgs e) => ToggleShelfVideo();
+
+    private void UpdateShelfPlayerUi()
+    {
+        var player = ShelfPlayerElement.MediaPlayer;
+        if (player == null) return;
+
+        var session = player.PlaybackSession;
+        var duration = session.NaturalDuration;
+        var position = session.Position;
+
+        if (duration.TotalSeconds > 0.01)
+        {
+            ShelfPlayerDurationText.Text = FormatTime(duration);
+        }
+
+        if (!_shelfSeeking && duration.TotalSeconds > 0.01)
+        {
+            double width = ShelfSeekBar.ActualWidth;
+            double ratio = Math.Clamp(position.TotalSeconds / duration.TotalSeconds, 0, 1);
+            ShelfSeekFill.Width = width * ratio;
+            ShelfSeekThumb.Margin = new Thickness(Math.Clamp(width * ratio - 5, 0, Math.Max(0, width - 10)), 0, 0, 0);
+            ShelfPlayerPositionText.Text = FormatTime(position);
+        }
+
+        ShelfPlayerPlayIcon.Glyph = session.PlaybackState == MediaPlaybackState.Playing ? "\uE769" : "\uE768";
+    }
+
+    private void SeekShelfVideo(double seconds)
+    {
+        var session = ShelfPlayerElement.MediaPlayer?.PlaybackSession;
+        if (session == null || session.NaturalDuration.TotalSeconds <= 0.01) return;
+
+        var target = session.Position + TimeSpan.FromSeconds(seconds);
+        if (target < TimeSpan.Zero) target = TimeSpan.Zero;
+        if (target > session.NaturalDuration) target = session.NaturalDuration;
+        session.Position = target;
+        UpdateShelfPlayerUi();
+    }
+
+    private void ShelfSeekBar_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_shelfPlayerOpen) return;
+
+        _shelfSeeking = true;
+        ShelfSeekBar.CapturePointer(e.Pointer);
+        PreviewShelfSeek(e);
+        e.Handled = true;
+    }
+
+    private void ShelfSeekBar_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_shelfSeeking) PreviewShelfSeek(e);
+    }
+
+    private void ShelfSeekBar_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_shelfSeeking) return;
+
+        var session = ShelfPlayerElement.MediaPlayer?.PlaybackSession;
+        if (session != null && session.NaturalDuration.TotalSeconds > 0.01)
+        {
+            double ratio = ShelfSeekRatio(e);
+            session.Position = TimeSpan.FromSeconds(session.NaturalDuration.TotalSeconds * ratio);
+        }
+
+        _shelfSeeking = false;
+        ShelfSeekBar.ReleasePointerCapture(e.Pointer);
+        ShelfSeekThumb.Opacity = 0;
+        UpdateShelfPlayerUi();
+    }
+
+    private double ShelfSeekRatio(PointerRoutedEventArgs e)
+    {
+        double width = ShelfSeekBar.ActualWidth;
+        if (width <= 0) return 0;
+        return Math.Clamp(e.GetCurrentPoint(ShelfSeekBar).Position.X / width, 0, 1);
+    }
+
+    private void PreviewShelfSeek(PointerRoutedEventArgs e)
+    {
+        var session = ShelfPlayerElement.MediaPlayer?.PlaybackSession;
+        if (session == null) return;
+
+        var duration = session.NaturalDuration;
+        if (duration.TotalSeconds <= 0.01) return;
+
+        double width = ShelfSeekBar.ActualWidth;
+        double ratio = ShelfSeekRatio(e);
+        ShelfSeekFill.Width = width * ratio;
+        ShelfSeekThumb.Margin = new Thickness(Math.Clamp(width * ratio - 5, 0, Math.Max(0, width - 10)), 0, 0, 0);
+        ShelfSeekThumb.Opacity = 1;
+        ShelfPlayerPositionText.Text = FormatTime(TimeSpan.FromSeconds(duration.TotalSeconds * ratio));
+    }
+
+    // ---------------------------------------------------------------- souvenir actions
+
+    private async void ShelfReturnToSong_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement element && element.DataContext is SouvenirItem item)
+        {
+            await ReturnToSongAsync(item);
+        }
+    }
+
+    private async Task ReturnToSongAsync(SouvenirItem item)
+    {
+        int index = _tracks.FindIndex(t => string.Equals(t.FilePath, item.SourcePath, StringComparison.OrdinalIgnoreCase));
+        if (index < 0 && !string.IsNullOrWhiteSpace(item.Title))
+        {
+            index = _tracks.FindIndex(t => t.Title == item.Title && t.Artist == item.Artist);
+        }
+
+        if (index < 0)
+        {
+            ShowToast("这首歌不在当前的播放列表里。");
+            return;
+        }
+
+        ExitShelf();
+
+        int queueIndex = _order.IndexOf(index);
+        if (queueIndex >= 0) _pointer = queueIndex;
+
+        await LoadTrackAsync(index, false);
+        _engine.Position = TimeSpan.FromSeconds(Math.Clamp(item.StartSeconds, 0, Math.Max(0, _engine.Duration.TotalSeconds)));
+        _engine.Play();
+        UpdatePlayGlyph();
+        ShowToast("回到《" + _tracks[index].Title + "》这一刻");
+    }
+
+    private void ShelfMore_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement anchor || anchor.DataContext is not SouvenirItem item) return;
+
+        var menu = new MenuFlyout();
+
+        var returnItem = new MenuFlyoutItem { Text = "回到这首歌" };
+        returnItem.Click += (_, _) => _ = ReturnToSongAsync(item);
+        menu.Items.Add(returnItem);
+
+        var renameItem = new MenuFlyoutItem { Text = "重命名…" };
+        renameItem.Click += (_, _) => _ = RenameSouvenirAsync(item);
+        menu.Items.Add(renameItem);
+
+        var revealItem = new MenuFlyoutItem { Text = "在文件夹中显示" };
+        revealItem.Click += (_, _) => RevealInExplorer(item.FilePath);
+        menu.Items.Add(revealItem);
+
+        menu.Items.Add(new MenuFlyoutSeparator());
+
+        var deleteItem = new MenuFlyoutItem { Text = "删除纪念品…" };
+        deleteItem.Click += (_, _) => _ = DeleteSouvenirAsync(item);
+        menu.Items.Add(deleteItem);
+
+        menu.ShowAt(anchor);
+    }
+
+    private async Task RenameSouvenirAsync(SouvenirItem item)
+    {
+        var input = new TextBox
+        {
+            Text = item.Title,
+            PlaceholderText = "标题",
+            SelectionStart = 0,
+            SelectionLength = item.Title.Length,
+        };
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            Title = "重命名纪念品",
+            Content = input,
+            PrimaryButtonText = "保存",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        DialogTheme.Apply(dialog);
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        string title = input.Text.Trim();
+        if (title.Length == 0) return;
+
+        item.Title = title;
+        SouvenirStore.Save(_souvenirs);
+        await RefreshShelfAsync();
+        ShowToast("已重命名为「" + title + "」");
+    }
+
+    private async Task DeleteSouvenirAsync(SouvenirItem item)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            Title = "删除这件纪念品？",
+            Content = new TextBlock
+            {
+                Text = $"「{item.Title}」会从纪念品墙移除，对应的视频文件也会一并删除。",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 13,
+                Foreground = new SolidColorBrush(Color.FromArgb(0xEB, 0xFF, 0xFF, 0xFF)),
+            },
+            PrimaryButtonText = "删除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        DialogTheme.Apply(dialog);
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        try
+        {
+            if (!string.IsNullOrEmpty(item.FilePath) && File.Exists(item.FilePath)) File.Delete(item.FilePath);
+        }
+        catch
+        {
+            // the shelf entry still goes away
+        }
+
+        try
+        {
+            if (!string.IsNullOrEmpty(item.ThumbnailPath) && File.Exists(item.ThumbnailPath)) File.Delete(item.ThumbnailPath);
+        }
+        catch
+        {
+            // ignore an orphaned thumbnail
+        }
+
+        _souvenirs.RemoveAll(x => string.Equals(x.Id, item.Id, StringComparison.Ordinal));
+        SouvenirStore.Save(_souvenirs);
+        await RefreshShelfAsync();
+        ShowToast("已删除纪念品");
     }
 
     private void ShelfPlayerReveal_Click(object sender, RoutedEventArgs e)
@@ -1485,6 +1921,7 @@ public sealed partial class MainWindow : Window
                 Id = id,
                 FilePath = clipPath,
                 ThumbnailPath = thumbnailPath,
+                SourcePath = track.FilePath,
                 Title = track.Title,
                 Artist = track.Artist,
                 LyricLine = LyricLineAt(track, start),
@@ -1551,6 +1988,7 @@ public sealed partial class MainWindow : Window
     {
         if (_current == null || _studioOpen) return;
 
+        if (_listenMode) ExitListen();
         if (_shelfOpen) ExitShelf();
         if (_playlistOpen) ClosePlaylist();
 
@@ -2034,12 +2472,28 @@ public sealed partial class MainWindow : Window
                     if (_shelfPlayerOpen) ToggleShelfVideo();
                     else TogglePlay();
                     break;
+                case VirtualKey.Left when _shelfPlayerOpen:
+                    e.Handled = true;
+                    SeekShelfVideo(-5);
+                    break;
+                case VirtualKey.Right when _shelfPlayerOpen:
+                    e.Handled = true;
+                    SeekShelfVideo(5);
+                    break;
             }
             return;
         }
 
         switch (e.Key)
         {
+            case VirtualKey.Escape when _listenMode:
+                e.Handled = true;
+                ExitListen();
+                break;
+            case VirtualKey.F when !control && !_studioOpen && !_shelfOpen && !_playlistOpen:
+                e.Handled = true;
+                ToggleListenMode();
+                break;
             case VirtualKey.Space when !control:
                 e.Handled = true;
                 TogglePlay();

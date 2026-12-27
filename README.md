@@ -22,7 +22,8 @@ Playlist:
 - **Playlist** — a slide-out list with cover thumbnails and a white now-playing marker instead of row numbers; search appears once a folder has more than 12 tracks; click a row to switch, the current track scrolls into view
 - **It remembers** — the last folder, track and playback position come back on the next launch (paused), alongside the current EQ curve
 - **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; pick a range, audition it with the single white play button and save a 1920×1080 MP4
-- **Souvenir shelf** — every saved clip becomes a card on a wall inside the app: 16:9 thumbnail, the lyric line at its start, length and date. Click a card to replay the clip in-app, or reveal the file in Explorer
+- **Souvenir shelf** — every saved clip becomes a card on a wall inside the app: 16:9 thumbnail, the lyric line at its start, length and date. Click a card to replay it in-app with Souvenir's own transport bar; `回到这首歌` jumps back to that moment and `…` renames, reveals or deletes the card
+- **Listen mode** — double-click the cover (or press `F`): chrome fades away, the current lyric gets a size step and lines fade at the viewport edge; after three seconds of pointer stillness the cursor hides. Moving the mouse brings the controls back; `Esc` leaves
 - **Parametric EQ** — presets up front, a directly draggable six-band response curve, and type chips for peaking / low shelf / high shelf; applied to playback and clip export
 - **Seeking** — click or drag the progress bar (it thickens on hover and shows the clip range while Studio is open); the jump is applied when you release the mouse
 - **Opening music** — the folder icon in the top right (or the welcome screen) opens an in-app directory browser; you can also drop a folder or file onto the window, or pass a path argument at launch
@@ -57,6 +58,7 @@ Key details:
 | `Ctrl + O` | Open music folder |
 | `Ctrl + L` | Toggle playlist |
 | `Ctrl + S` | Open Studio (save this moment) |
+| `F` | Toggle listen mode (also: double-click the cover) |
 | `Esc` | Leave Studio / the shelf or its player / close playlist |
 
 On wide windows the playlist is a 320–380 DIP drawer on the right; below 760 DIP wide it fills the content area. The current track carries a white indicator bar, and the list scrolls it to the top when opened.
@@ -95,10 +97,20 @@ The first button in the title bar (the library/books glyph) opens the shelf: the
 
 - the 16:9 thumbnail is the first frame of the clip, scaled down to 640×360
 - the featured line is the LRC line playing at the clip's start; below it sit the title, length and date
-- click a card to play the MP4 right in the app with the standard media transport (`返回纪念品` or Esc goes back); `在文件夹中显示` reveals the file in Explorer
+- click a card to play the MP4 right in the app in Souvenir's own transport bar — thin progress line, white play button, 12px time (`返回纪念品` or Esc goes back; Space / ← / → work too)
+- `回到这首歌` closes the shelf, loads the track and starts playing at the moment the clip begins; it falls back to title + artist matching for souvenirs saved before source paths were stored
+- `…` renames the card, reveals the clip in Explorer, or deletes the souvenir together with its clip and thumbnail
 - the empty shelf points you at Studio instead of showing a blank page
 
-The shelf lives in `%LOCALAPPDATA%\Souvenir\souvenirs\` (`souvenirs.json` plus `thumbs/`); the videos themselves stay in `%USERPROFILE%\Videos\Souvenir`. Deleting or renaming a souvenir is not supported yet.
+The shelf lives in `%LOCALAPPDATA%\Souvenir\souvenirs\` (`souvenirs.json` plus `thumbs/`); the videos themselves stay in `%USERPROFILE%\Videos\Souvenir`.
+
+![Souvenir player](shots/souvenir-player.png)
+
+## Listen mode
+
+![Listen mode](shots/listen.png)
+
+Double-click the cover or press `F` to let the interface recede. The title-bar icons, cover caption/title/artist and transport buttons fade out, leaving the cover, the lyrics and one hairline progress bar. The current lyric is set a size larger, the others dim, and lyrics fade as they approach the top or bottom of the viewport (the same safe-band idea as the clip frames, applied per line). After three seconds without pointer movement the cursor hides; moving it brings the chrome back for another three seconds. `Esc` or `F` returns to the normal stage.
 
 ## One type system
 
@@ -206,7 +218,5 @@ This generates tagged MP3 / FLAC / M4A test files and checks title, artist, albu
 - No playlist management UI (the folder order is the playlist), no volume control, no repeat-one; search only appears above 12 tracks
 - The PEQ ships with four fixed presets; a custom curve is remembered but cannot be named or saved as an extra preset
 - There is no output limiter, so a large boost near full scale can clip
-- The souvenir shelf has no delete or rename yet; removing a clip means deleting its file from disk
 - The first scan of a large folder parses tags on a background thread; the UI shows a hint but no progress bar
 - Crossing the standard/compact threshold (760×500 DIP) makes the cover size jump once instead of animating
-- The top and bottom edges of the lyrics viewport clip half a line; no fade mask yet

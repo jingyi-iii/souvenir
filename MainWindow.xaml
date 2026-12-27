@@ -51,6 +51,7 @@
                 <Grid x:Name="TitleBarDragArea" Background="Transparent" />
                 <Grid Padding="18,0,148,0">
                     <StackPanel
+                        x:Name="TitleBarButtons"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center"
                         Orientation="Horizontal"
@@ -132,6 +133,7 @@
 
                     <Border
                         x:Name="CoverBorder"
+                        DoubleTapped="CoverBorder_DoubleTapped"
                         Width="330"
                         Height="330"
                         Background="#121216"
@@ -757,6 +759,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Border Height="166" Background="#121216" CornerRadius="10">
                                     <Grid>
@@ -788,6 +791,31 @@
                                     MaxLines="1"
                                     Text="{Binding MetaText}"
                                     TextTrimming="CharacterEllipsis" />
+                                <Grid Grid.Row="3" Margin="1,7,0,0">
+                                    <Button
+                                        Width="96"
+                                        Height="26"
+                                        HorizontalAlignment="Left"
+                                        Padding="0"
+                                        Click="ShelfReturnToSong_Click"
+                                        CornerRadius="13"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        ToolTipService.ToolTip="回到这首歌的这一刻">
+                                        <TextBlock HorizontalAlignment="Center" FontSize="{StaticResource TypeCaption}" Foreground="{StaticResource TextSecondaryBrush}" Text="回到这首歌" />
+                                    </Button>
+                                    <Button
+                                        Width="30"
+                                        Height="26"
+                                        HorizontalAlignment="Right"
+                                        Padding="0"
+                                        AutomationProperties.Name="更多纪念品操作"
+                                        Click="ShelfMore_Click"
+                                        CornerRadius="13"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        ToolTipService.ToolTip="更多">
+                                        <FontIcon FontSize="{StaticResource TypeSmall}" Foreground="{StaticResource TextSecondaryBrush}" Glyph="&#xE712;" />
+                                    </Button>
+                                </Grid>
                             </Grid>
                         </DataTemplate>
                     </GridView.ItemTemplate>
@@ -835,6 +863,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <Grid Margin="0,2,0,12">
                         <Button
@@ -872,9 +901,91 @@
                         x:Name="ShelfPlayerElement"
                         Grid.Row="1"
                         Margin="0,0,0,8"
-                        AreTransportControlsEnabled="True"
+                        AreTransportControlsEnabled="False"
                         AutoPlay="True"
                         Stretch="Uniform" />
+
+                    <!--  Our own transport: same line, white play and 12px time as the stage  -->
+                    <StackPanel Grid.Row="2" Margin="0,8,0,4" Spacing="10">
+                        <Grid
+                            x:Name="ShelfSeekRow"
+                            Width="560"
+                            Margin="0,0,0,2"
+                            HorizontalAlignment="Center"
+                            ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                x:Name="ShelfPlayerPositionText"
+                                Width="48"
+                                VerticalAlignment="Center"
+                                FontSize="{StaticResource TypeSmall}"
+                                Foreground="{StaticResource TextSecondaryBrush}"
+                                Text="0:00" />
+                            <Grid
+                                x:Name="ShelfSeekBar"
+                                Grid.Column="1"
+                                Height="24"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="纪念品播放进度"
+                                Background="Transparent"
+                                PointerCaptureLost="ShelfSeekBar_PointerReleased"
+                                PointerMoved="ShelfSeekBar_PointerMoved"
+                                PointerPressed="ShelfSeekBar_PointerPressed"
+                                PointerReleased="ShelfSeekBar_PointerReleased">
+                                <Border
+                                    x:Name="ShelfSeekTrack"
+                                    Height="4"
+                                    VerticalAlignment="Center"
+                                    Background="#29FFFFFF"
+                                    CornerRadius="2"
+                                    IsHitTestVisible="False" />
+                                <Border
+                                    x:Name="ShelfSeekFill"
+                                    Width="0"
+                                    Height="4"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Background="#FFFFFFFF"
+                                    CornerRadius="2"
+                                    IsHitTestVisible="False" />
+                                <Ellipse
+                                    x:Name="ShelfSeekThumb"
+                                    Width="10"
+                                    Height="10"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Fill="#FFFFFFFF"
+                                    IsHitTestVisible="False"
+                                    Opacity="0" />
+                            </Grid>
+                            <TextBlock
+                                x:Name="ShelfPlayerDurationText"
+                                Grid.Column="2"
+                                Width="48"
+                                VerticalAlignment="Center"
+                                FontSize="{StaticResource TypeSmall}"
+                                Foreground="{StaticResource TextSecondaryBrush}"
+                                Text="0:00"
+                                TextAlignment="Right" />
+                        </Grid>
+
+                        <Button
+                            x:Name="ShelfPlayerPlayButton"
+                            Width="52"
+                            Height="52"
+                            HorizontalAlignment="Center"
+                            AutomationProperties.Name="播放或暂停纪念品"
+                            Click="ShelfPlayerPlayButton_Click"
+                            CornerRadius="26"
+                            Style="{StaticResource PlayButtonStyle}"
+                            ToolTipService.ToolTip="播放 / 暂停 (空格)">
+                            <FontIcon x:Name="ShelfPlayerPlayIcon" FontSize="20" Foreground="#0B0B0D" Glyph="&#xE768;" />
+                        </Button>
+                    </StackPanel>
                 </Grid>
             </Grid>
             <!--  Transport  -->
