@@ -345,6 +345,10 @@ public sealed partial class MainWindow : Window
                 double top = Math.Clamp(y / fade, 0, 1);
                 double bottom = Math.Clamp((viewport - (y + height)) / fade, 0, 1);
                 factor = Math.Min(top, bottom);
+
+                // An active line that is fully on screen is the thing the eye is
+                // following: keep it at full strength even when it sits near the edge.
+                if (i == _lyricIndex && y >= 0 && y + height <= viewport) factor = 1;
             }
             catch
             {
