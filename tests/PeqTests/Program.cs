@@ -31,6 +31,7 @@ internal static class Program
         ResponseTests();
         ProcessorTests();
         RendererTests();
+        FadeTests();
 
         Console.WriteLine(_failures == 0 ? "ALL PASS" : $"{_failures} FAILURE(S)");
         return _failures == 0 ? 0 : 1;
@@ -112,6 +113,61 @@ internal static class Program
         CheckNear(20 * Math.Log10(rmsAfterUpdate / rmsIn), -6.0, 0.4, "live update changes the gain without restarting");
     }
 
+    private static void FadeTests()
+    {
+        Console.WriteLine("audio fade");
+
+        Check(AudioFade.FadeFrameCount(48000, 480000, 1.0) == 48000, "one-second fade uses 48000 frames at 48 kHz");
+        Check(AudioFade.FadeFrameCount(48000, 144000, 1.0) == 48000, "a 3 s clip has room for 1 s fades at both ends");
+        Check(AudioFade.FadeFrameCount(1000, 3000, 2.0) == 1500, "fades clamp to half the clip when they would overlap");
+        Check(AudioFade.FadeFrameCount(48000, 480000, 0) == 0, "zero fade duration leaves the clip untouched");
+
+        const int rate = 1000;
+        const int totalFrames = 4000;
+        var faded = new FadeSampleProvider(new ConstantSampleProvider(rate, 2, 0.5f), totalFrames, 1.0);
+        var output = ReadAll(faded);
+        Check(output.Count == totalFrames * 2, "fade keeps the requested sample count");
+        CheckNear(Math.Abs(output[0]), 0, 1e-6, "first sample is silent");
+        CheckNear(Math.Abs(output[^1]), 0, 1e-6, "last sample is silent");
+        CheckNear(Math.Abs(output[2 * 500]), 0.25, 0.01, "halfway through the fade-in is at half gain");
+        CheckNear(Math.Abs(output[2 * 2000]), 0.5, 1e-6, "middle of the clip is untouched");
+        CheckNear(Math.Abs(output[2 * (totalFrames - 1 - 500)]), 0.25, 0.01, "halfway through the fade-out is at half gain");
+
+        string dir = Path.Combine(Path.GetTempPath(), "souvenir-fade-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+
+        try
+        {
+            string input = Path.Combine(dir, "input.wav");
+            long samples = 48000L * 2 * 2; // 2 s, stereo
+            WaveFileWriter.CreateWaveFile16(
+                input,
+                new LengthLimitedSampleProvider(new ConstantSampleProvider(48000, 2, 0.25f), samples));
+
+            string wav = Path.Combine(dir, "faded.wav");
+            PeqRenderer.RenderSegment(input, TimeSpan.Zero, TimeSpan.FromSeconds(2), null, wav, 0.5);
+            using var reader = new WaveFileReader(wav);
+            var data = ReadAll(reader.ToSampleProvider().ToMono());
+            Check(data.Count == 96000, "fade-only renderer returns the full 2 s segment");
+            CheckNear(Math.Abs(data[0]), 0, 1e-4, "renderer starts from silence");
+            CheckNear(Math.Abs(data[^1]), 0, 1e-4, "renderer ends in silence");
+            CheckNear(data[12000], 0.125, 0.01, "renderer reaches half gain halfway through fade-in");
+            CheckNear(data[48000], 0.25, 0.001, "renderer leaves the middle untouched");
+            CheckNear(data[96000 - 1 - 12000], 0.125, 0.01, "renderer reaches half gain halfway through fade-out");
+
+            using var source = new LosslessAudioSource(input, TimeSpan.Zero, TimeSpan.FromSeconds(2), null, 0.5);
+            var sourceData = ReadAll(source.Provider);
+            Check(sourceData.Count == source.TotalFrames * source.Channels, "lossless source caps faded output at the requested frames");
+            CheckNear(Math.Abs(sourceData[0]), 0, 1e-4, "lossless source starts from silence");
+            CheckNear(Math.Abs(sourceData[^1]), 0, 1e-4, "lossless source ends in silence");
+            CheckNear(sourceData[48000], 0.25, 0.001, "lossless source leaves the middle untouched");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
     private static void RendererTests()
     {
         Console.WriteLine("offline renderer");
@@ -159,6 +215,18 @@ internal static class Program
     /// <summary>RMS over [startSeconds, startSeconds+lengthSeconds) of a source, optionally through PEQ.</summary>
     private static double MeasureRms(ISampleProvider source, double startSeconds, double lengthSeconds) =>
         MeasureRms(source, null, startSeconds, lengthSeconds);
+
+    private static List<float> ReadAll(ISampleProvider provider)
+    {
+        var output = new List<float>();
+        var buffer = new float[4096];
+        int read;
+        while ((read = provider.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            for (int i = 0; i < read; i++) output.Add(buffer[i]);
+        }
+        return output;
+    }
 
     private static double MeasureRms(ISampleProvider source, PeqSettings? settings, double startSeconds, double lengthSeconds)
     {
@@ -229,6 +297,26 @@ internal static class Program
                 _phase += 2 * Math.PI * _frequency / _format.SampleRate;
                 if (_phase > Math.PI * 2) _phase -= Math.PI * 2;
             }
+            return count;
+        }
+    }
+
+    private sealed class ConstantSampleProvider : ISampleProvider
+    {
+        private readonly WaveFormat _format;
+        private readonly float _value;
+
+        public ConstantSampleProvider(int sampleRate, int channels, float value)
+        {
+            _format = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
+            _value = value;
+        }
+
+        public WaveFormat WaveFormat => _format;
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            for (int i = 0; i < count; i++) buffer[offset + i] = _value;
             return count;
         }
     }

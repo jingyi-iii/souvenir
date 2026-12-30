@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <Compile Include="..\..\Services\Peq.cs" Link="Peq.cs" />
+    <Compile Include="..\..\Services\AudioFade.cs" Link="AudioFade.cs" />
+    <Compile Include="..\..\Services\LosslessAudioSource.cs" Link="LosslessAudioSource.cs" />
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
 </Project>

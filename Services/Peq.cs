@@ -384,10 +384,16 @@ public sealed class LengthLimitedSampleProvider : ISampleProvider
     }
 }
 
-/// <summary>Renders a PEQ-filtered audio segment to a 16-bit WAV (used by clip export).</summary>
+/// <summary>Renders a PEQ-filtered and/or faded audio segment to a 16-bit WAV for clip export.</summary>
 public static class PeqRenderer
 {
-    public static void RenderSegment(string sourcePath, TimeSpan start, TimeSpan end, PeqSettings settings, string outputWav)
+    public static void RenderSegment(
+        string sourcePath,
+        TimeSpan start,
+        TimeSpan end,
+        PeqSettings? settings,
+        string outputWav,
+        double fadeSeconds = 0)
     {
         using var reader = new MediaFoundationReader(sourcePath);
         var source = reader.ToSampleProvider();
@@ -407,10 +413,21 @@ public static class PeqRenderer
             }
         }
 
-        var provider = new PeqProcessor(source);
-        provider.Update(settings);
+        var format = reader.WaveFormat;
+        long samples = (long)Math.Max(0, (end - start).TotalSeconds * format.SampleRate) * format.Channels;
+        ISampleProvider provider = source;
+        if (settings is { Enabled: true } && settings.HasActiveGain)
+        {
+            var peq = new PeqProcessor(source);
+            peq.Update(settings);
+            provider = peq;
+        }
 
-        long samples = (long)Math.Max(0, (end - start).TotalSeconds * reader.WaveFormat.SampleRate) * reader.WaveFormat.Channels;
+        if (fadeSeconds > 0)
+        {
+            provider = new FadeSampleProvider(provider, samples / format.Channels, fadeSeconds);
+        }
+
         var limited = new LengthLimitedSampleProvider(provider, samples);
         WaveFileWriter.CreateWaveFile16(outputWav, limited);
     }

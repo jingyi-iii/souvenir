@@ -5,13 +5,19 @@ namespace Souvenir.Services;
 /// <summary>
 /// The audio segment for a lossless export: decode from the source file, skip to the start
 /// by decoding-and-discarding (Media Foundation's FLAC seek is unreliable), optionally run
-/// through the PEQ in float, and expose exactly the requested sample count to the FLAC encoder.
+/// through the PEQ and fade envelope in float, and expose exactly the requested sample
+/// count to the FLAC encoder.
 /// </summary>
 internal sealed class LosslessAudioSource : IDisposable
 {
     private readonly MediaFoundationReader _reader;
 
-    public LosslessAudioSource(string sourcePath, TimeSpan start, TimeSpan end, PeqSettings? peq)
+    public LosslessAudioSource(
+        string sourcePath,
+        TimeSpan start,
+        TimeSpan end,
+        PeqSettings? peq,
+        double fadeSeconds = 0)
     {
         _reader = new MediaFoundationReader(sourcePath);
 
@@ -45,6 +51,11 @@ internal sealed class LosslessAudioSource : IDisposable
         else
         {
             BitsPerSample = format.BitsPerSample is 16 or 24 ? format.BitsPerSample : 24;
+        }
+
+        if (fadeSeconds > 0)
+        {
+            Provider = new FadeSampleProvider(Provider, TotalFrames, fadeSeconds);
         }
     }
 

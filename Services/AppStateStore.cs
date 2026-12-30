@@ -2,13 +2,14 @@ using System.Text.Json;
 
 namespace Souvenir.Services;
 
-/// <summary>What Souvenir remembers between launches: the last folder, track and position.</summary>
+/// <summary>What Souvenir remembers between launches: the last folder, track, position and export choices.</summary>
 public sealed class AppState
 {
     public string? LastFolder { get; set; }
     public string? LastTrackPath { get; set; }
     public double PositionSeconds { get; set; }
     public bool LosslessExport { get; set; }
+    public bool AudioFade { get; set; }
 }
 
 public static class AppStateStore

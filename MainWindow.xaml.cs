@@ -89,6 +89,7 @@ public sealed partial class MainWindow : Window
     private bool _shelfOpen;
     private bool _shelfPlayerOpen;
     private bool _losslessExport;
+    private bool _audioFade;
     private bool _coverAltActive;
     private bool _backdropAltActive;
     private bool _shelfSeeking;
@@ -114,7 +115,9 @@ public sealed partial class MainWindow : Window
         ConfigureWindow();
 
         _peq = PeqStore.Load();
-        _losslessExport = AppStateStore.Load().LosslessExport;
+        var savedState = AppStateStore.Load();
+        _losslessExport = savedState.LosslessExport;
+        _audioFade = savedState.AudioFade;
         _engine.PlaybackEnded += (_, _) => DispatcherQueue.TryEnqueue(Next);
         _engine.StateChanged += (_, _) => DispatcherQueue.TryEnqueue(UpdatePlayGlyph);
         _engine.Failed += (_, message) => DispatcherQueue.TryEnqueue(() => HandleMediaFailed(message));
@@ -157,6 +160,7 @@ public sealed partial class MainWindow : Window
         UpdatePlayGlyph();
         SetTransportEnabled(false);
         UpdateQualityUi();
+        UpdateAudioFadeUi();
     }
 
     // ------------------------------------------------------------------ window
@@ -870,7 +874,7 @@ public sealed partial class MainWindow : Window
     private void UpdateTitleBarEntries()
     {
         TitleBarButtons.Visibility = IsHome ? Visibility.Visible : Visibility.Collapsed;
-        StudioBackButton.Visibility = _studioOpen ? Visibility.Visible : Visibility.Collapsed;
+        StudioTitleBarGroup.Visibility = _studioOpen ? Visibility.Visible : Visibility.Collapsed;
         Root.Focus(FocusState.Programmatic);
     }
 
@@ -1682,6 +1686,20 @@ public sealed partial class MainWindow : Window
         label.Foreground = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
     }
 
+    private void AudioFadeButton_Click(object sender, RoutedEventArgs e)
+    {
+        _audioFade = !_audioFade;
+        UpdateAudioFadeUi();
+        SaveState();
+    }
+
+    private void UpdateAudioFadeUi()
+    {
+        AudioFadeLabel.Text = _audioFade ? "声音淡入淡出 · 开" : "声音淡入淡出 · 关";
+        AutomationProperties.SetName(AudioFadeButton, _audioFade ? "声音淡入淡出，开" : "声音淡入淡出，关");
+        StyleQualityButton(AudioFadeButton, AudioFadeLabel, _audioFade);
+    }
+
     private static string FormatSampleRate(int sampleRate) =>
         sampleRate % 1000 == 0 ? $"{sampleRate / 1000} kHz" : $"{sampleRate / 1000.0:0.0#} kHz";
 
@@ -1717,14 +1735,16 @@ public sealed partial class MainWindow : Window
             if (lossless)
             {
                 var result = await ClipExporter.RenderLosslessAsync(
-                    track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq);
+                    track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq,
+                    _audioFade ? AudioFade.DefaultSeconds : 0);
                 path = result.Path;
                 audioQuality = $"FLAC · {result.BitsPerSample}-bit / {FormatSampleRate(result.SampleRate)}";
             }
             else
             {
                 path = await ClipExporter.RenderAsync(
-                    track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq);
+                    track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq,
+                    _audioFade ? AudioFade.DefaultSeconds : 0);
             }
 
             ClipStatus.Visibility = Visibility.Collapsed;
@@ -2703,6 +2723,7 @@ public sealed partial class MainWindow : Window
             LastTrackPath = _current?.FilePath,
             PositionSeconds = _engine.Position.TotalSeconds,
             LosslessExport = _losslessExport,
+            AudioFade = _audioFade,
         });
     }
 

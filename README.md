@@ -20,8 +20,8 @@ Playlist:
 - **Scrolling lyrics** — parses LRC timelines, bolds and highlights the current line, and scrolls it to the middle of the view during playback
 - **Playback controls** — play / pause, previous, next, sequential playback, shuffle
 - **Playlist** — a slide-out list with cover thumbnails and a white now-playing marker instead of row numbers; search appears once a folder has more than 12 tracks; click a row to switch, the current track scrolls into view
-- **It remembers** — the last folder, track and playback position come back on the next launch (paused), alongside the current EQ curve
-- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; one range bar picks the span, its playhead sets where the audition starts, and one `保存这一刻` action exports it in the remembered `音质` (标准 / 无损) at 1920×1080
+- **It remembers** — the last folder, track and playback position come back on the next launch (paused), alongside the current EQ curve and export choices
+- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; one range bar picks the span, its playhead sets where the audition starts, and one `保存这一刻` action exports it in the remembered `音质` (标准 / 无损) at 1920×1080; an optional one-second audio fade leaves the picture untouched
 - **Souvenir shelf** — every saved clip becomes a card on a wall inside the app: 16:9 thumbnail, the lyric line at its start, length and date. Click a card to replay it in-app with Souvenir's own transport bar; `回到这首歌` jumps back to that moment and `…` renames, reveals or deletes the card
 - **Listen mode** — double-click the cover (or press `F`): chrome fades away, the current lyric gets a size step and lines fade at the viewport edge; after three seconds of pointer stillness the cursor hides. Moving the mouse brings the controls back; `Esc` leaves
 - **Parametric EQ** — presets up front, a directly draggable six-band response curve, and type chips for peaking / low shelf / high shelf; applied to playback and clip export
@@ -84,13 +84,14 @@ The camera button in the title bar (or `Ctrl+S`) opens Studio for the current so
 - A thin playhead inside the kept span marks where the audition starts. Click or drag the rail to move it; clicking outside the span snaps it to the start on the left or to the last 5 seconds on the right. Moving the end handle parks the playhead 5 seconds before the new end automatically, so after tuning the ending you can rehear just the tail; moving the start handle returns the playhead to the start
 - The audition button below the rail plays from the playhead to the end of the selection. It reads `试听这一段` when starting at the beginning, otherwise `试听 mm:ss` for the remaining span, and becomes `暂停试听` while playing. It stops at the clip end; `Space` does the same
 - Start, end and selected length are shown under the rail. During export, progress replaces the length readout
-- `保存这一刻` sits next to the small `音质` toggle: `标准` is a 1920×1080 MP4 (AAC 192 kbps); `无损` writes a Matroska `.mkv` whose H.264 frames are the same but whose audio is a bit-exact FLAC track (libFLAC, original sample rate, 16- or 24-bit, 24-bit when the PEQ is engaged) muxed by a small built-in writer — no ffmpeg required. The chosen quality is remembered across launches
+- `保存这一刻` sits next to the small `音质` toggle: `标准` is a 1920×1080 MP4 (AAC 192 kbps); `无损` writes a Matroska `.mkv` whose H.264 frames are the same but whose audio is a FLAC track (libFLAC, original sample rate, 16- or 24-bit, 24-bit when the PEQ is engaged) muxed by a small built-in writer — no ffmpeg required. For 16- and 24-bit sources, with the EQ flat and audio fade off, the FLAC samples are bit-exact to the source segment. The chosen quality is remembered across launches
 - the confirmation toast sits above the controls (so it no longer covers them) and offers to reveal the file in its folder
+- `声音淡入淡出 · 关/开` sits next to `返回` in the title bar. When on, exported audio fades from silence over the first second and back over the last second (up to half the clip on very short clips) in both MP4 and lossless MKV; the video frames are unchanged. This export-only switch is remembered across launches
 - `← 返回` sits at the top-left of the title bar (or press Esc); the four main title-bar shortcuts are hidden while Studio is open
-- The output includes the original audio for that range; lyrics advance along the LRC timeline with a 0.5 s scroll transition rendered frame by frame at 30 fps
+- The output includes the selected audio for that range (with the EQ and/or audio fade when enabled); lyrics advance along the LRC timeline with a 0.5 s scroll transition rendered frame by frame at 30 fps
 - Files are saved to `%USERPROFILE%\Videos\Souvenir`
 
-Rendering: each frame is drawn with GDI+ into a 1920×1080 PNG, then Windows `MediaComposition` muxes the image sequence and the trimmed audio into an MP4 — no ffmpeg required. For a lossless clip that MP4 is read back for its H.264 samples and `avcC`, the audio is decoded again and encoded as FLAC with libFLAC, and `MkvWriter` writes both as keyframe-aligned Matroska Clusters with Cues.
+Rendering: each frame is drawn with GDI+ into a 1920×1080 PNG, then Windows `MediaComposition` muxes the image sequence and the trimmed audio into an MP4 — no ffmpeg required. When the EQ or audio fade is on, the selected audio segment is rendered to a temporary WAV first (raised-cosine fade envelope, 1 s per end). For a lossless clip that MP4 is read back for its H.264 samples and `avcC`, the audio is decoded again, passed through the same optional EQ/fade chain, encoded as FLAC with libFLAC, and `MkvWriter` writes both as keyframe-aligned Matroska Clusters with Cues. The audio fade never touches the video frames.
 
 ![Clip frame](shots/clip.png)
 
@@ -182,7 +183,8 @@ Souvenir/
 ├─ MainWindow.xaml.cs             Playback, queue, lyrics scrolling, window behavior
 ├─ ClipExporter.cs                Frame-by-frame clip rendering + MediaComposition MP4 muxing
 ├─ Services/FlacEncoder.cs        libFLAC P/Invoke stream encoder (float → FLAC frames)
-├─ Services/LosslessAudioSource.cs  Float audio segment (skip, optional PEQ) for lossless export
+├─ Services/LosslessAudioSource.cs  Float audio segment (skip, optional PEQ and audio fade) for lossless export
+├─ Services/AudioFade.cs          Raised-cosine audio fade envelope + sample provider
 ├─ Services/Mp4VideoReader.cs     MP4 video sample tables → H.264 packets + avcC
 ├─ Services/MkvWriter.cs          Minimal Matroska writer (H.264 + A_FLAC, clusters, cues)
 ├─ Services/AudioEngine.cs        NAudio playback: decode → PEQ → WASAPI
@@ -193,7 +195,7 @@ Souvenir/
 ├─ Models/Track.Visuals.cs        UI-only track state: cover thumbnail and now-playing marker
 ├─ Services/TagReader.cs          MP3 / FLAC / M4A / WAV tag reader
 ├─ Services/LrcParser.cs          LRC parsing (multiple timestamps, offset, plain text)
-├─ Services/AppStateStore.cs      Remembers last folder, track and position
+├─ Services/AppStateStore.cs      Remembers last folder, track, position and export choices
 ├─ Services/SouvenirStore.cs      Saved clips: shelf metadata + JSON store
 ├─ Assets/Souvenir.ico            App icon (wax seal)
 ├─ Native/x64/FLAC.dll            libFLAC 1.5.0 shared library (BSD-3-Clause)
@@ -223,7 +225,7 @@ dotnet run --project tests/TagReaderTests -- tests/fixtures
 dotnet run --project tests/PeqTests
 ```
 
-This generates tagged MP3 / FLAC / M4A test files and checks title, artist, album, cover and lyrics parsing, along with the LRC timeline logic. `PeqTests` verifies the biquad frequency responses (peak / low shelf / high shelf), bypass, stereo processing, live coefficient updates, and the offline segment renderer.
+This generates tagged MP3 / FLAC / M4A test files and checks title, artist, album, cover and lyrics parsing, along with the LRC timeline logic. `PeqTests` verifies the biquad frequency responses (peak / low shelf / high shelf), bypass, stereo processing, live coefficient updates, the offline segment renderer, and the raised-cosine audio fade (envelope shape, clamped length, renderer and lossless-source output).
 
 ## Known limitations
 
@@ -236,6 +238,7 @@ This generates tagged MP3 / FLAC / M4A test files and checks title, artist, albu
 - Crossing the standard/compact threshold (760×500 DIP) makes the cover size jump once instead of animating
 - Lossless MKV export expects the MediaComposition H.264 stream to have no B frames (it currently does not); a stream with composition offsets is rejected rather than muxed with the wrong timing
 - Lossless MKV only changes the audio: the video is still the same 1080p H.264 stream (about 7.9 Mbps)
+- Audio fade is fixed at one second per end, is applied to exports only (not to Studio's in-app audition), and never nudges the picture
 
 ## Third-party
 

@@ -77,25 +77,47 @@
             <!--  Title bar  -->
             <Grid Grid.Row="0">
                 <Grid x:Name="TitleBarDragArea" Background="Transparent" />
-                <Button
-                    x:Name="StudioBackButton"
-                    Width="84"
-                    Height="32"
+                <StackPanel
+                    x:Name="StudioTitleBarGroup"
                     Margin="18,0,0,0"
-                    Padding="0"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Center"
-                    AutomationProperties.Name="返回"
-                    Click="StudioBackButton_Click"
-                    CornerRadius="16"
-                    Style="{StaticResource GhostButtonStyle}"
-                    ToolTipService.ToolTip="返回播放 (Esc)"
+                    Orientation="Horizontal"
+                    Spacing="8"
                     Visibility="Collapsed">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="{StaticResource TypeCaption}" Foreground="{StaticResource TextSecondaryBrush}" Glyph="&#xE72B;" />
-                        <TextBlock FontSize="{StaticResource TypeSmall}" Foreground="{StaticResource TextSecondaryBrush}" Text="返回" />
-                    </StackPanel>
-                </Button>
+                    <Button
+                        x:Name="StudioBackButton"
+                        Width="84"
+                        Height="32"
+                        Padding="0"
+                        AutomationProperties.Name="返回"
+                        Click="StudioBackButton_Click"
+                        CornerRadius="16"
+                        Style="{StaticResource GhostButtonStyle}"
+                        ToolTipService.ToolTip="返回播放 (Esc)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="{StaticResource TypeCaption}" Foreground="{StaticResource TextSecondaryBrush}" Glyph="&#xE72B;" />
+                            <TextBlock FontSize="{StaticResource TypeSmall}" Foreground="{StaticResource TextSecondaryBrush}" Text="返回" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="AudioFadeButton"
+                        Width="158"
+                        Height="32"
+                        Padding="0"
+                        AutomationProperties.HelpText="导出时声音首尾各淡入淡出 1 秒，画面保持不变"
+                        AutomationProperties.Name="声音淡入淡出，关"
+                        Click="AudioFadeButton_Click"
+                        CornerRadius="16"
+                        Style="{StaticResource GhostButtonStyle}"
+                        ToolTipService.ToolTip="导出时声音首尾各淡入淡出 1 秒；画面不变">
+                        <TextBlock
+                            x:Name="AudioFadeLabel"
+                            FontSize="{StaticResource TypeSmall}"
+                            Foreground="{StaticResource TextSecondaryBrush}"
+                            Text="声音淡入淡出 · 关" />
+                    </Button>
+                </StackPanel>
                 <Grid Padding="18,0,148,0">
                     <StackPanel
                         x:Name="TitleBarButtons"

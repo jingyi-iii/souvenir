@@ -35,7 +35,8 @@ internal static class ClipExporter
         TimeSpan end,
         string outputDirectory,
         Action<string>? report = null,
-        PeqSettings? peq = null)
+        PeqSettings? peq = null,
+        double audioFadeSeconds = 0)
     {
         var states = BuildStates(track, start, end);
 
@@ -93,12 +94,17 @@ internal static class ClipExporter
             TimeSpan audioTrimStart = start;
             TimeSpan audioTrimEnd = totalDuration - end;
 
-            if (peq is { Enabled: true } && peq.HasActiveGain)
+            bool eqActive = peq is { Enabled: true } && peq.HasActiveGain;
+            bool audioFade = audioFadeSeconds > 0;
+            if (eqActive || audioFade)
             {
-                Report("正在应用均衡器…");
-                string filtered = Path.Combine(tempDir, "audio-peq.wav");
-                await Task.Run(() => PeqRenderer.RenderSegment(track.FilePath, start, end, peq, filtered));
-                audioPath = filtered;
+                Report(eqActive && audioFade
+                    ? "正在应用均衡器与声音淡入淡出…"
+                    : eqActive ? "正在应用均衡器…" : "正在处理声音淡入淡出…");
+                string processed = Path.Combine(tempDir, "audio-processed.wav");
+                await Task.Run(() => PeqRenderer.RenderSegment(
+                    track.FilePath, start, end, peq, processed, audioFadeSeconds));
+                audioPath = processed;
                 audioTrimStart = TimeSpan.Zero;
                 audioTrimEnd = TimeSpan.Zero;
             }
@@ -152,7 +158,8 @@ internal static class ClipExporter
         TimeSpan end,
         string outputDirectory,
         Action<string>? report = null,
-        PeqSettings? peq = null)
+        PeqSettings? peq = null,
+        double audioFadeSeconds = 0)
     {
         string workDir = Path.Combine(Path.GetTempPath(), "souvenir-lossless-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(workDir);
@@ -164,7 +171,7 @@ internal static class ClipExporter
             report?.Invoke("正在编码无损音轨…");
             var audio = await Task.Run(() =>
             {
-                using var source = new LosslessAudioSource(track.FilePath, start, end, peq);
+                using var source = new LosslessAudioSource(track.FilePath, start, end, peq, audioFadeSeconds);
                 var flac = FlacEncoder.Encode(source.Provider, source.TotalFrames, source.BitsPerSample);
                 return (Flac: flac, SampleRate: source.SampleRate, Channels: source.Channels,
                     BitsPerSample: source.BitsPerSample, TotalFrames: source.TotalFrames);
