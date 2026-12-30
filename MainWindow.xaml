@@ -638,7 +638,14 @@
                     <Grid
                         x:Name="ClipRangeBar"
                         Height="36"
+                        AutomationProperties.HelpText="点击或拖动轨道定位试听起点"
+                        AutomationProperties.Name="试听轨道"
                         Background="Transparent"
+                        PointerCaptureLost="ClipRangeBar_PointerCaptureLost"
+                        PointerMoved="ClipRangeBar_PointerMoved"
+                        PointerPressed="ClipRangeBar_PointerPressed"
+                        PointerReleased="ClipRangeBar_PointerReleased"
+                        ToolTipService.ToolTip="点击或拖动轨道定位试听起点"
                         SizeChanged="ClipRangeBar_SizeChanged">
                         <Border
                             x:Name="ClipRangeTrack"
@@ -648,7 +655,7 @@
                             Background="#29FFFFFF"
                             CornerRadius="1"
                             IsHitTestVisible="False" />
-                        <Canvas>
+                        <Canvas Background="Transparent">
                             <Border
                                 x:Name="ClipRangeFill"
                                 Height="4"
@@ -656,6 +663,29 @@
                                 Background="#FFFFFFFF"
                                 CornerRadius="2"
                                 IsHitTestVisible="False" />
+                            <Grid
+                                x:Name="ClipPlayhead"
+                                Width="10"
+                                Height="32"
+                                Canvas.Top="2"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed">
+                                <Polygon
+                                    Width="10"
+                                    Height="7"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Top"
+                                    Fill="#FFFFFFFF"
+                                    Points="0,0 10,0 5,7" />
+                                <Border
+                                    Width="2"
+                                    Height="25"
+                                    Margin="0,6,0,0"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Top"
+                                    Background="#CCFFFFFF"
+                                    CornerRadius="1" />
+                            </Grid>
                             <primitives:Thumb
                                 x:Name="ClipStartThumb"
                                 Canvas.Top="4"
@@ -669,13 +699,13 @@
                             <primitives:Thumb
                                 x:Name="ClipEndThumb"
                                 Canvas.Top="4"
-                                AutomationProperties.HelpText="拖动调整片段结束时间"
+                                AutomationProperties.HelpText="拖动调整片段结束时间，随后从结尾前 5 秒开始试听"
                                 AutomationProperties.Name="选区终点"
                                 DragDelta="ClipEndThumb_DragDelta"
                                 IsTabStop="True"
                                 PointerEntered="ClipEndThumb_PointerEntered"
                                 Style="{StaticResource RangeThumbStyle}"
-                                ToolTipService.ToolTip="拖动调整结束时间" />
+                                ToolTipService.ToolTip="拖动调整结束时间（随后从结尾前 5 秒试听）" />
                         </Canvas>
                     </Grid>
 

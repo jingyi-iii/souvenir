@@ -21,7 +21,7 @@ Playlist:
 - **Playback controls** — play / pause, previous, next, sequential playback, shuffle
 - **Playlist** — a slide-out list with cover thumbnails and a white now-playing marker instead of row numbers; search appears once a folder has more than 12 tracks; click a row to switch, the current track scrolls into view
 - **It remembers** — the last folder, track and playback position come back on the next launch (paused), alongside the current EQ curve
-- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; one range bar picks the span, `试听这一段` auditions it, and one `保存这一刻` action exports it in the remembered `音质` (标准 / 无损) at 1920×1080
+- **Studio** — the camera button in the title bar (or `Ctrl+S`) opens a full-stage preview of the clip you are about to keep; one range bar picks the span, its playhead sets where the audition starts, and one `保存这一刻` action exports it in the remembered `音质` (标准 / 无损) at 1920×1080
 - **Souvenir shelf** — every saved clip becomes a card on a wall inside the app: 16:9 thumbnail, the lyric line at its start, length and date. Click a card to replay it in-app with Souvenir's own transport bar; `回到这首歌` jumps back to that moment and `…` renames, reveals or deletes the card
 - **Listen mode** — double-click the cover (or press `F`): chrome fades away, the current lyric gets a size step and lines fade at the viewport edge; after three seconds of pointer stillness the cursor hides. Moving the mouse brings the controls back; `Esc` leaves
 - **Parametric EQ** — presets up front, a directly draggable six-band response curve, and type chips for peaking / low shelf / high shelf; applied to playback and clip export
@@ -81,7 +81,8 @@ The camera button in the title bar (or `Ctrl+S`) opens Studio for the current so
 
 - The preview is the real rendered frame (cover card + lyrics + highlighted line) and refreshes as soon as you change the start time
 - One range rail shows the whole song; drag either round handle to move that end (the bright line is the kept span). The default is from where you are to 30 seconds later, and the span cannot be shorter than 3 seconds. A focused handle moves in 1-second steps with `←` / `→`
-- The `试听这一段` button below the rail plays only the chosen span; it becomes `暂停试听` while playing and stops at the clip end. `Space` does the same
+- A thin playhead inside the kept span marks where the audition starts. Click or drag the rail to move it; clicking outside the span snaps it to the start on the left or to the last 5 seconds on the right. Moving the end handle parks the playhead 5 seconds before the new end automatically, so after tuning the ending you can rehear just the tail; moving the start handle returns the playhead to the start
+- The audition button below the rail plays from the playhead to the end of the selection. It reads `试听这一段` when starting at the beginning, otherwise `试听 mm:ss` for the remaining span, and becomes `暂停试听` while playing. It stops at the clip end; `Space` does the same
 - Start, end and selected length are shown under the rail. During export, progress replaces the length readout
 - `保存这一刻` sits next to the small `音质` toggle: `标准` is a 1920×1080 MP4 (AAC 192 kbps); `无损` writes a Matroska `.mkv` whose H.264 frames are the same but whose audio is a bit-exact FLAC track (libFLAC, original sample rate, 16- or 24-bit, 24-bit when the PEQ is engaged) muxed by a small built-in writer — no ffmpeg required. The chosen quality is remembered across launches
 - the confirmation toast sits above the controls (so it no longer covers them) and offers to reveal the file in its folder

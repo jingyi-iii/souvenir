@@ -31,6 +31,7 @@ namespace Souvenir;
 public sealed partial class MainWindow : Window
 {
     private const double ClipThumbSize = 28;
+    private const double AuditionTailSeconds = 5;
 
     private enum PanelTab
     {
@@ -71,7 +72,9 @@ public sealed partial class MainWindow : Window
     private Track? _clipTrack;
     private double _clipStart;
     private double _clipEnd;
+    private double _auditionStart;
     private bool _clipPreviewing;
+    private bool _clipScrubbing;
     private int _clipPreviewVersion;
     private DispatcherTimer? _clipPreviewTimer;
     private double _lyricFontSize = 20;
@@ -995,8 +998,9 @@ public sealed partial class MainWindow : Window
         }
         else if (_studioOpen)
         {
-            // Studio's audition: the first press starts at the clip start, later
-            // presses resume. The main transport is hidden while Studio is open.
+            // Studio's audition starts at the preview head; pause/resume keeps
+            // _clipPreviewing, while reaching the end clears it so the next press
+            // replays the same head-to-end span. The main transport stays hidden.
             if (_clipPreviewing)
             {
                 _engine.Play();
@@ -1019,7 +1023,7 @@ public sealed partial class MainWindow : Window
         if (_current == null) return;
         if (_engine.Duration.TotalSeconds < 5) return;
 
-        _engine.Position = TimeSpan.FromSeconds(_clipStart);
+        _engine.Position = TimeSpan.FromSeconds(_auditionStart);
         _engine.Play();
         _clipPreviewing = true;
     }
@@ -1027,10 +1031,21 @@ public sealed partial class MainWindow : Window
     private void UpdateStudioTransport()
     {
         bool playing = _engine.IsPlaying;
+        double from = _clipPreviewing
+            ? Math.Clamp(_engine.Position.TotalSeconds, _clipStart, _clipEnd)
+            : _auditionStart;
+        double remaining = Math.Max(0, _clipEnd - from);
+        string idleLabel = from <= _clipStart + 0.05
+            ? "试听这一段"
+            : $"试听 {FormatClock(Math.Max(1, Math.Ceiling(remaining - 0.001)))}";
+        string label = playing ? "暂停试听" : idleLabel;
+
         StudioAuditionIcon.Glyph = playing ? "\uE769" : "\uE768";
-        StudioAuditionLabel.Text = playing ? "暂停试听" : "试听这一段";
-        AutomationProperties.SetName(StudioAuditionButton, playing ? "暂停试听" : "试听这一段");
-        ToolTipService.SetToolTip(StudioAuditionButton, playing ? "暂停试听 (空格)" : "试听这一段 (空格)");
+        StudioAuditionLabel.Text = label;
+        AutomationProperties.SetName(StudioAuditionButton, label);
+        ToolTipService.SetToolTip(
+            StudioAuditionButton,
+            playing ? "暂停试听 (空格)" : "从试听起点播到选区结尾 (空格)");
     }
 
     private void Next()
@@ -1359,6 +1374,7 @@ public sealed partial class MainWindow : Window
     {
         if (_current == null)
         {
+            _auditionStart = 0;
             ClipPreviewHint.Text = "先选一首歌";
             ClipPreviewHint.Visibility = Visibility.Visible;
             GenerateClipButton.IsEnabled = false;
@@ -1386,7 +1402,9 @@ public sealed partial class MainWindow : Window
             _clipEnd = Math.Clamp(_clipEnd, _clipStart + 3, total);
         }
 
+        _auditionStart = _clipStart;
         UpdateClipLabels();
+        UpdateStudioTransport();
 
         bool ready = total >= 5;
         GenerateClipButton.IsEnabled = ready;
@@ -1424,9 +1442,101 @@ public sealed partial class MainWindow : Window
         Canvas.SetLeft(ClipEndThumb, endX - inset);
         Canvas.SetLeft(ClipRangeFill, startX);
         ClipRangeFill.Width = Math.Max(0, endX - startX);
+
+        double playX = inset + span * Math.Clamp(_auditionStart / total, 0, 1);
+        Canvas.SetLeft(ClipPlayhead, playX - ClipPlayhead.Width / 2);
+        ClipPlayhead.Visibility = _auditionStart > _clipStart + 0.05
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void ClipRangeBar_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateClipRangeUi();
+
+    private static double AuditionTailStartFor(double start, double end) =>
+        Math.Max(start, end - AuditionTailSeconds);
+
+    private void ClipRangeBar_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_studioOpen || _current == null || _engine.Duration.TotalSeconds < 5) return;
+        if (IsInsideClipThumb(e.OriginalSource as DependencyObject)) return;
+
+        var point = e.GetCurrentPoint(ClipRangeBar);
+        if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse &&
+            !point.Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        _clipScrubbing = true;
+        ClipRangeBar.CapturePointer(e.Pointer);
+        StopClipPreview(true);
+        SetAuditionStartFromX(point.Position.X);
+        UpdatePlayGlyph();
+        e.Handled = true;
+    }
+
+    private void ClipRangeBar_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_clipScrubbing) return;
+        SetAuditionStartFromX(e.GetCurrentPoint(ClipRangeBar).Position.X);
+        e.Handled = true;
+    }
+
+    private void ClipRangeBar_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_clipScrubbing) return;
+        _clipScrubbing = false;
+        ClipRangeBar.ReleasePointerCapture(e.Pointer);
+        e.Handled = true;
+    }
+
+    private void ClipRangeBar_PointerCaptureLost(object sender, PointerRoutedEventArgs e) => _clipScrubbing = false;
+
+    private static bool IsInsideClipThumb(DependencyObject? node)
+    {
+        while (node != null)
+        {
+            if (node is Thumb) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+        return false;
+    }
+
+    private void SetAuditionStartFromX(double x)
+    {
+        if (_current == null) return;
+
+        double total = _engine.Duration.TotalSeconds;
+        double width = ClipRangeBar.ActualWidth;
+        if (total < 5 || width <= 0) return;
+
+        double inset = ClipThumbSize / 2;
+        double span = Math.Max(1, width - ClipThumbSize);
+        double startX = inset + span * Math.Clamp(_clipStart / total, 0, 1);
+        double endX = inset + span * Math.Clamp(_clipEnd / total, 0, 1);
+        double target;
+
+        if (x <= startX)
+        {
+            target = _clipStart;
+        }
+        else if (x >= endX)
+        {
+            // Clicking after the kept span is still useful: audition its tail.
+            target = AuditionTailStartFor(_clipStart, _clipEnd);
+        }
+        else
+        {
+            target = (x - inset) / span * total;
+        }
+
+        target = Math.Clamp(target, _clipStart, Math.Max(_clipStart, _clipEnd - 0.25));
+        if (Math.Abs(target - _auditionStart) < 0.001) return;
+
+        _auditionStart = target;
+        UpdateClipRangeUi();
+        UpdateStudioTransport();
+    }
 
     private void ClipStartThumb_PointerEntered(object sender, PointerRoutedEventArgs e) => BringClipThumbToFront(start: true);
 
@@ -1474,8 +1584,12 @@ public sealed partial class MainWindow : Window
 
         _clipStart = newStart;
         _clipEnd = newEnd;
+        _auditionStart = start
+            ? newStart
+            : AuditionTailStartFor(newStart, newEnd);
         UpdateClipLabels();
         StopClipPreview(true);
+        UpdatePlayGlyph();
         ScheduleClipThumbnail();
     }
 
@@ -1543,6 +1657,8 @@ public sealed partial class MainWindow : Window
         {
             _engine.Pause();
         }
+
+        UpdateStudioTransport();
     }
 
     private async void GenerateClipButton_Click(object sender, RoutedEventArgs e) => await SaveClipAsync(lossless: _losslessExport);
