@@ -56,13 +56,14 @@
             </Image.RenderTransform>
         </Image>
 
+        <!--  Veil over the cover: dark enough for white lyrics, light enough to let its colour through  -->
         <Rectangle IsHitTestVisible="False">
             <Rectangle.Fill>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Offset="0" Color="#DC000000" />
-                    <GradientStop Offset="0.38" Color="#A6000000" />
-                    <GradientStop Offset="0.72" Color="#DC000000" />
-                    <GradientStop Offset="1" Color="#FA000000" />
+                    <GradientStop Offset="0" Color="#D0000000" />
+                    <GradientStop Offset="0.38" Color="#90000000" />
+                    <GradientStop Offset="0.72" Color="#C8000000" />
+                    <GradientStop Offset="1" Color="#F2000000" />
                 </LinearGradientBrush>
             </Rectangle.Fill>
         </Rectangle>

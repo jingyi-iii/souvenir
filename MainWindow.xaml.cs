@@ -32,6 +32,9 @@ public sealed partial class MainWindow : Window
 {
     private const double ClipThumbSize = 28;
     private const double AuditionTailSeconds = 5;
+    // The cover tints the stage behind white lyrics, so keep it under half:
+    // present enough to feel fresh, dim enough to keep the text in charge.
+    private const double BackdropOpacity = 0.48;
 
     private enum PanelTab
     {
@@ -678,7 +681,7 @@ public sealed partial class MainWindow : Window
 
             backdropIn.Source = backdrop;
             backdropIn.Opacity = 0;
-            FadeTo(backdropIn, 0.40, 480);
+            FadeTo(backdropIn, BackdropOpacity, 480);
             FadeTo(backdropOut, 0, 480);
             _backdropAltActive = useAltBackdrop;
         }
