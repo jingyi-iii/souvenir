@@ -91,7 +91,7 @@ public sealed partial class MainWindow : Window
     private string? _toastPath;
     private bool _shelfOpen;
     private bool _shelfPlayerOpen;
-    private bool _losslessExport;
+    private ClipExportPreset _exportPreset = ClipExportPreset.Standard;
     private bool _audioFade;
     private bool _coverAltActive;
     private bool _backdropAltActive;
@@ -119,7 +119,9 @@ public sealed partial class MainWindow : Window
 
         _peq = PeqStore.Load();
         var savedState = AppStateStore.Load();
-        _losslessExport = savedState.LosslessExport;
+        _exportPreset = savedState.HighExport
+            ? ClipExportPreset.High
+            : savedState.LosslessExport ? ClipExportPreset.Lossless : ClipExportPreset.Standard;
         _audioFade = savedState.AudioFade;
         _engine.PlaybackEnded += (_, _) => DispatcherQueue.TryEnqueue(Next);
         _engine.StateChanged += (_, _) => DispatcherQueue.TryEnqueue(UpdatePlayGlyph);
@@ -1668,19 +1670,22 @@ public sealed partial class MainWindow : Window
         UpdateStudioTransport();
     }
 
-    private async void GenerateClipButton_Click(object sender, RoutedEventArgs e) => await SaveClipAsync(lossless: _losslessExport);
+    private async void GenerateClipButton_Click(object sender, RoutedEventArgs e) => await SaveClipAsync(_exportPreset);
 
     private void QualityButton_Click(object sender, RoutedEventArgs e)
     {
-        _losslessExport = ReferenceEquals(sender, LosslessQualityButton);
+        if (ReferenceEquals(sender, LosslessQualityButton)) _exportPreset = ClipExportPreset.Lossless;
+        else if (ReferenceEquals(sender, HighQualityButton)) _exportPreset = ClipExportPreset.High;
+        else _exportPreset = ClipExportPreset.Standard;
         UpdateQualityUi();
         SaveState();
     }
 
     private void UpdateQualityUi()
     {
-        StyleQualityButton(StandardQualityButton, StandardQualityLabel, !_losslessExport);
-        StyleQualityButton(LosslessQualityButton, LosslessQualityLabel, _losslessExport);
+        StyleQualityButton(StandardQualityButton, StandardQualityLabel, _exportPreset == ClipExportPreset.Standard);
+        StyleQualityButton(HighQualityButton, HighQualityLabel, _exportPreset == ClipExportPreset.High);
+        StyleQualityButton(LosslessQualityButton, LosslessQualityLabel, _exportPreset == ClipExportPreset.Lossless);
     }
 
     private static void StyleQualityButton(Button button, TextBlock label, bool active)
@@ -1706,7 +1711,7 @@ public sealed partial class MainWindow : Window
     private static string FormatSampleRate(int sampleRate) =>
         sampleRate % 1000 == 0 ? $"{sampleRate / 1000} kHz" : $"{sampleRate / 1000.0:0.0#} kHz";
 
-    private async Task SaveClipAsync(bool lossless)
+    private async Task SaveClipAsync(ClipExportPreset preset)
     {
         if (_current == null) return;
 
@@ -1728,14 +1733,19 @@ public sealed partial class MainWindow : Window
         GenerateClipButton.IsEnabled = false;
         ClipSummary.Visibility = Visibility.Collapsed;
         ClipStatus.Visibility = Visibility.Visible;
-        ClipStatus.Text = lossless ? "正在制作无损版…" : "正在制作…";
+        ClipStatus.Text = preset switch
+        {
+            ClipExportPreset.Lossless => "正在制作无损版…",
+            ClipExportPreset.High => "正在制作高清版…",
+            _ => "正在制作…",
+        };
 
         try
         {
             string path;
             string audioQuality = "";
 
-            if (lossless)
+            if (preset == ClipExportPreset.Lossless)
             {
                 var result = await ClipExporter.RenderLosslessAsync(
                     track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq,
@@ -1747,13 +1757,23 @@ public sealed partial class MainWindow : Window
             {
                 path = await ClipExporter.RenderAsync(
                     track, duration, start, end, outputDirectory, text => ClipStatus.Text = text, _peq,
-                    _audioFade ? AudioFade.DefaultSeconds : 0);
+                    _audioFade ? AudioFade.DefaultSeconds : 0, preset);
+                if (preset == ClipExportPreset.High)
+                {
+                    audioQuality = $"AAC · {ClipExporter.HighAudioBitrate / 1000} kbps";
+                }
             }
 
             ClipStatus.Visibility = Visibility.Collapsed;
             ClipSummary.Visibility = Visibility.Visible;
             await AddSouvenirAsync(track, path, start.TotalSeconds, end.TotalSeconds, audioQuality);
-            ShowToast((lossless ? "已收进纪念品（无损） · " : "已收进纪念品 · ") + Path.GetFileName(path), path);
+            string qualityMark = preset switch
+            {
+                ClipExportPreset.Lossless => "（无损）",
+                ClipExportPreset.High => "（高清）",
+                _ => "",
+            };
+            ShowToast($"已收进纪念品{qualityMark} · {Path.GetFileName(path)}", path);
         }
         catch (Exception ex)
         {
@@ -2725,7 +2745,8 @@ public sealed partial class MainWindow : Window
             LastFolder = _lastFolder,
             LastTrackPath = _current?.FilePath,
             PositionSeconds = _engine.Position.TotalSeconds,
-            LosslessExport = _losslessExport,
+            LosslessExport = _exportPreset == ClipExportPreset.Lossless,
+            HighExport = _exportPreset == ClipExportPreset.High,
             AudioFade = _audioFade,
         });
     }

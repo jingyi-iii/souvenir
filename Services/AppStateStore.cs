@@ -9,6 +9,7 @@ public sealed class AppState
     public string? LastTrackPath { get; set; }
     public double PositionSeconds { get; set; }
     public bool LosslessExport { get; set; }
+    public bool HighExport { get; set; }
     public bool AudioFade { get; set; }
 }
 

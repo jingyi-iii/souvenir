@@ -23,10 +23,22 @@ internal sealed class LosslessClipResult
     public int BitsPerSample { get; init; }
 }
 
+internal enum ClipExportPreset
+{
+    Standard,
+    High,
+    Lossless,
+}
+
 internal static class ClipExporter
 {
     private const int FrameWidth = 1920;
     private const int FrameHeight = 1080;
+    // Media Foundation's AAC encoder tops out at 320 kbps; the 40 Mbps video
+    // target is where the 1080p H.264 picture stopped improving in measurements.
+    internal const uint HighVideoBitrate = 40_000_000;
+    internal const uint HighAudioBitrate = 320_000;
+    private const uint HighAudioSampleRate = 48_000;
 
     public static async Task<string> RenderAsync(
         Track track,
@@ -36,8 +48,14 @@ internal static class ClipExporter
         string outputDirectory,
         Action<string>? report = null,
         PeqSettings? peq = null,
-        double audioFadeSeconds = 0)
+        double audioFadeSeconds = 0,
+        ClipExportPreset preset = ClipExportPreset.Standard)
     {
+        if (preset == ClipExportPreset.Lossless)
+        {
+            throw new ArgumentException("Lossless clips use RenderLosslessAsync.", nameof(preset));
+        }
+
         var states = BuildStates(track, start, end);
 
         string tempDir = Path.Combine(Path.GetTempPath(), "souvenir-clip-" + Guid.NewGuid().ToString("N"));
@@ -80,7 +98,7 @@ internal static class ClipExporter
                 }
             });
 
-            Report("正在合成视频…");
+            Report(preset == ClipExportPreset.High ? "正在合成高清视频…" : "正在合成视频…");
 
             var composition = new MediaComposition();
             for (int i = 0; i < states.Count; i++)
@@ -117,7 +135,9 @@ internal static class ClipExporter
 
             Directory.CreateDirectory(outputDirectory);
             string safeTitle = Sanitize(track.Title);
-            string fileName = $"{safeTitle} {Format(start)}-{Format(end)}.mp4";
+            string fileName = preset == ClipExportPreset.High
+                ? $"{safeTitle} {Format(start)}-{Format(end)} 高清.mp4"
+                : $"{safeTitle} {Format(start)}-{Format(end)}.mp4";
             string outputPath = Path.Combine(outputDirectory, fileName);
 
             var folder = await StorageFolder.GetFolderFromPathAsync(outputDirectory);
@@ -125,6 +145,13 @@ internal static class ClipExporter
             var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
             profile.Video.FrameRate.Numerator = 30;
             profile.Video.FrameRate.Denominator = 1;
+            if (preset == ClipExportPreset.High)
+            {
+                profile.Video.Bitrate = HighVideoBitrate;
+                profile.Audio.Bitrate = HighAudioBitrate;
+                profile.Audio.SampleRate = HighAudioSampleRate;
+                profile.Audio.ChannelCount = 2;
+            }
 
             var result = await composition.RenderToFileAsync(outputFile, MediaTrimmingPreference.Precise, profile);
             if (result != TranscodeFailureReason.None)
