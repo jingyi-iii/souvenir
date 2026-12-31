@@ -269,6 +269,7 @@ public sealed partial class MainWindow : Window
             ContentGrid.ColumnSpacing = gap;
 
             SeekRow.Width = Math.Max(220, Math.Min(wide ? 560 : 500, width - padH * 2));
+            ShelfSeekRow.Width = SeekRow.Width;
 
             double transportHeight = TransportPanel.ActualHeight > 20
                 ? TransportPanel.ActualHeight
